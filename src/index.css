@@ -1,0 +1,179 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    /* Core backgrounds - softer, more refined */
+    --background: 0 0% 99%;
+    --foreground: 240 10% 10%;
+
+    /* Cards and surfaces */
+    --card: 0 0% 100%;
+    --card-foreground: 240 10% 10%;
+
+    --popover: 0 0% 100%;
+    --popover-foreground: 240 10% 10%;
+
+    /* Brand colors - refined dark teal */
+    --primary: 172 50% 28%;
+    --primary-foreground: 0 0% 100%;
+
+    /* Secondary - subtle blue-gray */
+    --secondary: 220 14% 96%;
+    --secondary-foreground: 240 10% 10%;
+
+    /* Muted surfaces */
+    --muted: 220 14% 96%;
+    --muted-foreground: 220 10% 50%;
+
+    /* Accent - very subtle teal tint */
+    --accent: 172 30% 97%;
+    --accent-foreground: 172 50% 28%;
+
+    /* Status colors */
+    --destructive: 0 72% 51%;
+    --destructive-foreground: 0 0% 100%;
+    
+    --success: 160 60% 40%;
+    --success-foreground: 0 0% 100%;
+    
+    --warning: 38 92% 50%;
+    --warning-foreground: 0 0% 100%;
+
+    /* Borders and inputs - more subtle */
+    --border: 220 13% 91%;
+    --input: 220 13% 91%;
+    --ring: 172 50% 28%;
+
+    /* Radius - slightly smaller for refined look */
+    --radius: 0.5rem;
+
+    /* Sidebar */
+    --sidebar-background: 0 0% 100%;
+    --sidebar-foreground: 240 10% 10%;
+    --sidebar-primary: 172 50% 28%;
+    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-accent: 172 30% 97%;
+    --sidebar-accent-foreground: 172 50% 28%;
+    --sidebar-border: 220 13% 91%;
+    --sidebar-ring: 172 50% 28%;
+
+    /* Custom gradients - more subtle */
+    --gradient-primary: linear-gradient(135deg, hsl(172, 50%, 28%) 0%, hsl(180, 45%, 35%) 100%);
+    --gradient-hero: linear-gradient(180deg, hsl(0, 0%, 99%) 0%, hsl(172, 20%, 98%) 100%);
+    --gradient-card: linear-gradient(180deg, hsl(0, 0%, 100%) 0%, hsl(220, 14%, 99%) 100%);
+
+    /* Shadows - more refined */
+    --shadow-sm: 0 1px 2px 0 hsl(240 10% 10% / 0.02);
+    --shadow-md: 0 4px 12px -2px hsl(240 10% 10% / 0.04), 0 2px 4px -2px hsl(240 10% 10% / 0.02);
+    --shadow-lg: 0 12px 24px -4px hsl(240 10% 10% / 0.06), 0 4px 8px -2px hsl(240 10% 10% / 0.02);
+    --shadow-xl: 0 24px 48px -8px hsl(240 10% 10% / 0.08);
+    --shadow-glow: 0 0 48px hsl(172 50% 28% / 0.08);
+  }
+
+  .dark {
+    --background: 240 10% 6%;
+    --foreground: 0 0% 98%;
+
+    --card: 240 10% 8%;
+    --card-foreground: 0 0% 98%;
+
+    --popover: 240 10% 8%;
+    --popover-foreground: 0 0% 98%;
+
+    --primary: 172 50% 45%;
+    --primary-foreground: 0 0% 100%;
+
+    --secondary: 240 10% 12%;
+    --secondary-foreground: 0 0% 98%;
+
+    --muted: 240 10% 14%;
+    --muted-foreground: 220 10% 60%;
+
+    --accent: 172 30% 12%;
+    --accent-foreground: 172 50% 55%;
+
+    --destructive: 0 72% 51%;
+    --destructive-foreground: 0 0% 100%;
+
+    --border: 240 10% 16%;
+    --input: 240 10% 16%;
+    --ring: 172 50% 45%;
+
+    --sidebar-background: 240 10% 7%;
+    --sidebar-foreground: 0 0% 98%;
+    --sidebar-primary: 172 50% 45%;
+    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-accent: 172 30% 12%;
+    --sidebar-accent-foreground: 172 50% 55%;
+    --sidebar-border: 240 10% 16%;
+    --sidebar-ring: 172 50% 45%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-family: 'Inter', system-ui, sans-serif;
+    font-weight: 400;
+    letter-spacing: -0.01em;
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+  }
+}
+
+@layer utilities {
+  .font-display {
+    font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+  }
+
+  .text-gradient {
+    @apply bg-clip-text text-transparent;
+    background-image: var(--gradient-primary);
+  }
+
+  .bg-gradient-primary {
+    background-image: var(--gradient-primary);
+  }
+
+  .bg-gradient-hero {
+    background-image: var(--gradient-hero);
+  }
+
+  .bg-gradient-card {
+    background-image: var(--gradient-card);
+  }
+
+  .shadow-glow {
+    box-shadow: var(--shadow-glow);
+  }
+
+  .shadow-card {
+    box-shadow: var(--shadow-md);
+  }
+
+  .shadow-card-hover {
+    box-shadow: var(--shadow-lg);
+  }
+
+  /* Glass effect for modern feel */
+  .glass {
+    @apply bg-card/80 backdrop-blur-xl;
+  }
+
+  /* Subtle border for elegant cards */
+  .border-subtle {
+    @apply border border-border/50;
+  }
+}
