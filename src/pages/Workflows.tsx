@@ -1,6 +1,7 @@
 import { motion } from "framer-motion";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
+import { supabase } from "@/integrations/supabase/client";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -54,7 +55,17 @@ export default function Workflows() {
   const [workflowToDelete, setWorkflowToDelete] = useState<string | null>(null);
 
   const activeCount = workflows.filter(w => w.is_active).length;
-  const totalRuns = 0; // TODO: Count from logs
+  const [totalRuns, setTotalRuns] = useState(0);
+
+  useEffect(() => {
+    supabase
+      .from("workflow_logs")
+      .select("id", { count: "exact", head: true })
+      .is("step_id", null)
+      .then(({ count }) => {
+        setTotalRuns(count ?? 0);
+      });
+  }, [workflows]);
 
   const handleExecute = (workflowId: string) => {
     setSelectedWorkflowId(workflowId);

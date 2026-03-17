@@ -1,8 +1,9 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
+const ALLOWED_ORIGIN = Deno.env.get("FRONTEND_URL") || "http://localhost:5173";
 const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Origin": ALLOWED_ORIGIN,
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
@@ -55,23 +56,11 @@ serve(async (req) => {
 
     console.log("Role check result:", { roleData, roleError, userId: user.id });
 
-    // Allow if user has admin/manager role OR if they are the first user (no roles exist yet)
     if (!roleData || roleData.length === 0) {
-      // Check if there are ANY roles in the system
-      const { data: anyRoles } = await supabase
-        .from("user_roles")
-        .select("id")
-        .limit(1);
-
-      if (anyRoles && anyRoles.length > 0) {
-        // There are roles but user doesn't have admin/manager
-        return new Response(
-          JSON.stringify({ error: "Admin or manager access required. You don't have the necessary permissions." }),
-          { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-        );
-      }
-      // No roles exist yet - this is the first user, allow them
-      console.log("First user detected, allowing action without role check");
+      return new Response(
+        JSON.stringify({ error: "Admin or manager access required. You don't have the necessary permissions." }),
+        { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
     }
 
     // Get user identity to extract domain

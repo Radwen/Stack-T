@@ -129,21 +129,6 @@ async function invokeNonRenewalEmailGeneration(body: { contractId: string }) {
   return invokeContractFunction("generate-non-renewal-email", body);
 }
 
-function isSchemaCacheMissingColumnError(error: unknown, columnName: string) {
-  if (!error || typeof error !== "object") {
-    return false;
-  }
-
-  const code = "code" in error && typeof error.code === "string" ? error.code : null;
-  const message = "message" in error && typeof error.message === "string" ? error.message : null;
-
-  return code === "PGRST204" && message?.includes(`'${columnName}'`) === true;
-}
-
-function omitTeamId<T extends { team_id?: unknown }>(payload: T): Omit<T, "team_id"> {
-  const { team_id: _teamId, ...rest } = payload;
-  return rest;
-}
 
 export function useContracts(): UseContractsReturn {
   const [contracts, setContracts] = useState<Contract[]>([]);
@@ -398,42 +383,20 @@ export function useContracts(): UseContractsReturn {
         .select("*")
         .single();
 
-      let persistedContract = createdContract as Contract | null;
-      let savedWithoutTeamAssignment = false;
+      const persistedContract = createdContract as Contract | null;
 
       if (insertError) {
-        if (isSchemaCacheMissingColumnError(insertError, "team_id")) {
-          const { data: fallbackContract, error: fallbackError } = await supabase
-            .from("contracts")
-            .insert(omitTeamId(payload))
-            .select("*")
-            .single();
-
-          if (fallbackError) {
-            if (uploadedFile?.path) {
-              await removeContractFile(uploadedFile.path).catch(() => undefined);
-            }
-            throw fallbackError;
-          }
-
-          persistedContract = fallbackContract as Contract;
-          savedWithoutTeamAssignment = true;
-        } else {
-          if (uploadedFile?.path) {
-            await removeContractFile(uploadedFile.path).catch(() => undefined);
-          }
-          throw insertError;
+        if (uploadedFile?.path) {
+          await removeContractFile(uploadedFile.path).catch(() => undefined);
         }
+        throw insertError;
       }
 
       toast.success("Contrat ajoute");
-      if (savedWithoutTeamAssignment) {
-        toast.info("Contrat enregistre sans equipe. Applique la migration Supabase pour activer cette affectation.");
-      }
       await fetchContracts();
 
       if (input.file && !input.uploadedFile && uploadedFile?.path && persistedContract?.id) {
-        void runContractOcr(persistedContract.id, { silent: true });
+        await runContractOcr(persistedContract.id, { silent: true });
       }
 
       return persistedContract;
@@ -516,24 +479,11 @@ export function useContracts(): UseContractsReturn {
         .update(payload)
         .eq("id", id);
 
-      let finalUpdateError = updateError;
-      let savedWithoutTeamAssignment = false;
-
-      if (updateError && isSchemaCacheMissingColumnError(updateError, "team_id")) {
-        const { error: fallbackError } = await supabase
-          .from("contracts")
-          .update(omitTeamId(payload))
-          .eq("id", id);
-
-        finalUpdateError = fallbackError;
-        savedWithoutTeamAssignment = !fallbackError;
-      }
-
-      if (finalUpdateError) {
+      if (updateError) {
         if (uploadedFile?.path) {
           await removeContractFile(uploadedFile.path).catch(() => undefined);
         }
-        throw finalUpdateError;
+        throw updateError;
       }
 
       if (uploadedFile?.path && existingFilePath && existingFilePath !== uploadedFile.path) {
@@ -541,13 +491,10 @@ export function useContracts(): UseContractsReturn {
       }
 
       toast.success("Contrat mis a jour");
-      if (savedWithoutTeamAssignment) {
-        toast.info("Contrat mis a jour sans equipe. Applique la migration Supabase pour activer cette affectation.");
-      }
       await fetchContracts();
 
       if (input.file && !input.uploadedFile && uploadedFile?.path) {
-        void runContractOcr(id, { silent: true });
+        await runContractOcr(id, { silent: true });
       }
 
       return true;

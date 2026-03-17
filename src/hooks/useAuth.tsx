@@ -17,6 +17,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
+  const [authError, setAuthError] = useState<Error | null>(null);
 
   useEffect(() => {
     // Set up auth state listener FIRST
@@ -24,6 +25,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       (event, session) => {
         setSession(session);
         setUser(session?.user ?? null);
+        setAuthError(null);
         setLoading(false);
       }
     );
@@ -33,11 +35,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       .then(({ data: { session } }) => {
         setSession(session);
         setUser(session?.user ?? null);
+        setAuthError(null);
+        setLoading(false);
       })
       .catch((err) => {
         console.error("Error getting initial session:", err);
-      })
-      .finally(() => {
+        setAuthError(err instanceof Error ? err : new Error("Failed to get session"));
         setLoading(false);
       });
 

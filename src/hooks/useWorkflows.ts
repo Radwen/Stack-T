@@ -44,6 +44,20 @@ interface IntegrationCredentials {
 
 const PROVIDER_TOKEN_INTEGRATIONS = new Set(['google', 'microsoft', 'slack', 'notion', 'hubspot']);
 
+const SENSITIVE_KEYS = new Set(['provider_token', 'api_key', 'access_token', 'token']);
+
+function stripSensitiveFields(data: Record<string, unknown>): Record<string, unknown> {
+    const sanitized: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(data)) {
+        if (SENSITIVE_KEYS.has(key)) {
+            sanitized[key] = '[REDACTED]';
+        } else {
+            sanitized[key] = value;
+        }
+    }
+    return sanitized;
+}
+
 function getBrowserStorageValue(
     storageType: 'localStorage' | 'sessionStorage',
     key: string,
@@ -329,12 +343,14 @@ export function useWorkflows(): UseWorkflowsReturn {
                         throw new Error('La clé API OnOff est manquante.');
                     }
 
+                    const invokeBody = {
+                        action: getWorkflowExecutionAction(step.action),
+                        ...credentials,
+                        ...resolvedConfig,
+                    };
+
                     const response = await supabase.functions.invoke(step.action.edge_function, {
-                        body: {
-                            action: getWorkflowExecutionAction(step.action),
-                            ...credentials,
-                            ...resolvedConfig,
-                        },
+                        body: invokeBody,
                     });
 
                     if (response.error) {
@@ -347,7 +363,7 @@ export function useWorkflows(): UseWorkflowsReturn {
                             workflow_id: id,
                             step_id: step.id,
                             status: 'success',
-                            input_data: resolvedConfig,
+                            input_data: stripSensitiveFields(invokeBody),
                             executed_by: session.user.id,
                         });
                 } catch (stepError) {
