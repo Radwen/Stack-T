@@ -10,6 +10,7 @@ import Login from "./pages/Login";
 import Signup from "./pages/Signup";
 import Onboarding from "./pages/Onboarding";
 import Dashboard from "./pages/Dashboard";
+import Lifecycle from "./pages/Lifecycle";
 import Requests from "./pages/Requests";
 import Analytics from "./pages/Analytics";
 import Teams from "./pages/Teams";
@@ -35,6 +36,8 @@ const App = () => (
             <Route path="/signup" element={<Signup />} />
             <Route path="/onboarding" element={<ProtectedRoute requireOnboarding><Onboarding /></ProtectedRoute>} />
             <Route path="/dashboard" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
+            <Route path="/dashboard/lifecycle" element={<ProtectedRoute><Lifecycle /></ProtectedRoute>} />
+            <Route path="/dashboard/lifecycle/:runId" element={<ProtectedRoute><Lifecycle /></ProtectedRoute>} />
             <Route path="/dashboard/requests" element={<ProtectedRoute><Requests /></ProtectedRoute>} />
             <Route path="/dashboard/analytics" element={<ProtectedRoute><Analytics /></ProtectedRoute>} />
             <Route path="/dashboard/teams" element={<ProtectedRoute><Teams /></ProtectedRoute>} />

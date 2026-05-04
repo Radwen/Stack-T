@@ -15,9 +15,39 @@ import { useSlackAuth } from "@/hooks/useSlackAuth";
 import { useNotionAuth } from "@/hooks/useNotionAuth";
 import { useHubSpotAuth } from "@/hooks/useHubSpotAuth";
 import { useOnOffAuth } from "@/hooks/useOnOffAuth";
+import { BillingTool, useBillingOverview } from "@/hooks/useBillingOverview";
 
 const categories = ["Tous", "CRM", "Communication", "Productivité", "Développement", "Design", "RH"];
 const TOTAL_SUPPORTED_TOOLS = 6;
+
+function normalizeToolName(value: string) {
+  return value.toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+function findBillingTool(billingTools: BillingTool[], ...names: string[]) {
+  const normalizedNames = new Set(names.map(normalizeToolName));
+  return billingTools.find((tool) => normalizedNames.has(normalizeToolName(tool.name))) ?? null;
+}
+
+function getToolSpendStats(billingTool: BillingTool | null) {
+  if (!billingTool) {
+    return [{
+      label: "Coût",
+      value: "Non suivi",
+    }];
+  }
+
+  return [
+    {
+      label: "Coût mensuel",
+      value: `€${billingTool.monthlyCost.toLocaleString()}`,
+    },
+    {
+      label: "Source",
+      value: billingTool.dataSource,
+    },
+  ];
+}
 
 export default function Dashboard() {
   const [searchQuery, setSearchQuery] = useState("");
@@ -26,6 +56,7 @@ export default function Dashboard() {
   const [selectedTool, setSelectedTool] = useState<Tool | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [accessRequestOpen, setAccessRequestOpen] = useState(false);
+  const [pendingToolIds, setPendingToolIds] = useState<string[]>([]);
 
   const {
     fetchGoogleUsers,
@@ -43,6 +74,11 @@ export default function Dashboard() {
     members: onoffMembers,
     workspaceInfo: onoffWorkspaceInfo,
   } = useOnOffAuth();
+  const {
+    tools: billingTools,
+    summary: billingSummary,
+    error: billingError,
+  } = useBillingOverview();
 
   useEffect(() => {
     if (!isGoogleConnected) {
@@ -63,13 +99,15 @@ export default function Dashboard() {
   const googleSeats = googleLicenseInfo?.totalUsers ?? googleUsers.length;
   const googleUsedSeats = googleLicenseInfo?.usedLicenses ?? googleUsers.length;
   const onoffMembersCount = onoffWorkspaceInfo?.totalMembers ?? onoffMembers.length;
-  const onoffNumbersCount = onoffMembers.reduce(
-    (total, member) => total + member.numberIdRefs.length,
-    0,
-  );
 
   const tools = useMemo<Tool[]>(() => {
     const connectedTools: Tool[] = [];
+    const googleBilling = findBillingTool(billingTools, "Google Workspace", "Google");
+    const microsoftBilling = findBillingTool(billingTools, "Microsoft 365", "Microsoft");
+    const slackBilling = findBillingTool(billingTools, "Slack");
+    const notionBilling = findBillingTool(billingTools, "Notion");
+    const hubspotBilling = findBillingTool(billingTools, "HubSpot");
+    const onoffBilling = findBillingTool(billingTools, "OnOff Business", "Onoff Business", "OnOff");
 
     if (isGoogleConnected) {
       connectedTools.push({
@@ -78,19 +116,16 @@ export default function Dashboard() {
         description: "Suite bureautique cloud - Gmail, Drive, Calendar, Meet",
         icon: "google",
         category: "Productivité",
-        status: "active",
-        monthlySpend: 0,
-        seats: googleSeats,
-        usedSeats: googleUsedSeats,
+        status: pendingToolIds.includes("google-workspace") ? "pending" : "active",
+        monthlySpend: googleBilling?.monthlyCost,
+        seats: googleBilling?.totalSeats || googleSeats,
+        usedSeats: googleBilling?.usedSeats || googleUsedSeats,
         stats: [
           {
-            label: "Licences",
-            value: `${googleUsedSeats}/${googleSeats}`,
+            label: googleBilling ? "Licences facturées" : "Licences",
+            value: `${googleBilling?.usedSeats ?? googleUsedSeats}/${googleBilling?.totalSeats ?? googleSeats}`,
           },
-          {
-            label: "Utilisateurs",
-            value: `${googleUsers.length}`,
-          },
+          ...getToolSpendStats(googleBilling).slice(0, 1),
         ],
       });
     }
@@ -102,17 +137,16 @@ export default function Dashboard() {
         description: "Suite Microsoft - Outlook, OneDrive, Teams, Office",
         icon: "microsoft",
         category: "Productivité",
-        status: "active",
-        monthlySpend: 0,
+        status: pendingToolIds.includes("microsoft-365") ? "pending" : "active",
+        monthlySpend: microsoftBilling?.monthlyCost,
+        seats: microsoftBilling?.totalSeats,
+        usedSeats: microsoftBilling?.usedSeats,
         stats: [
           {
-            label: "Connexion",
-            value: "Active",
+            label: microsoftBilling ? "Licences facturées" : "Connexion",
+            value: microsoftBilling ? `${microsoftBilling.usedSeats}/${microsoftBilling.totalSeats}` : "Active",
           },
-          {
-            label: "Suite",
-            value: "Office",
-          },
+          ...getToolSpendStats(microsoftBilling).slice(0, 1),
         ],
       });
     }
@@ -124,17 +158,16 @@ export default function Dashboard() {
         description: "Communication d'équipe en temps réel",
         icon: "slack",
         category: "Communication",
-        status: "active",
-        monthlySpend: 0,
+        status: pendingToolIds.includes("slack") ? "pending" : "active",
+        monthlySpend: slackBilling?.monthlyCost,
+        seats: slackBilling?.totalSeats,
+        usedSeats: slackBilling?.usedSeats,
         stats: [
           {
-            label: "Connexion",
-            value: "Active",
+            label: slackBilling ? "Licences facturées" : "Connexion",
+            value: slackBilling ? `${slackBilling.usedSeats}/${slackBilling.totalSeats}` : "Active",
           },
-          {
-            label: "Canal",
-            value: "Chat",
-          },
+          ...getToolSpendStats(slackBilling).slice(0, 1),
         ],
       });
     }
@@ -146,17 +179,16 @@ export default function Dashboard() {
         description: "Documentation et wiki collaboratif",
         icon: "notion",
         category: "Productivité",
-        status: "active",
-        monthlySpend: 0,
+        status: pendingToolIds.includes("notion") ? "pending" : "active",
+        monthlySpend: notionBilling?.monthlyCost,
+        seats: notionBilling?.totalSeats,
+        usedSeats: notionBilling?.usedSeats,
         stats: [
           {
-            label: "Connexion",
-            value: "Active",
+            label: notionBilling ? "Licences facturées" : "Connexion",
+            value: notionBilling ? `${notionBilling.usedSeats}/${notionBilling.totalSeats}` : "Active",
           },
-          {
-            label: "Type",
-            value: "Docs",
-          },
+          ...getToolSpendStats(notionBilling).slice(0, 1),
         ],
       });
     }
@@ -168,19 +200,18 @@ export default function Dashboard() {
         description: "CRM et marketing automation",
         icon: "hubspot",
         category: "CRM",
-        status: "active",
-        monthlySpend: 0,
-        seats: hubspotUsers?.length || 0,
-        usedSeats: hubspotUsers?.filter((user) => user.isActive).length || 0,
+        status: pendingToolIds.includes("hubspot") ? "pending" : "active",
+        monthlySpend: hubspotBilling?.monthlyCost,
+        seats: hubspotBilling?.totalSeats || hubspotUsers?.length || 0,
+        usedSeats: hubspotBilling?.usedSeats || hubspotUsers?.filter((user) => user.isActive).length || 0,
         stats: [
           {
-            label: "Utilisateurs",
-            value: `${hubspotUsers?.length || 0}`,
+            label: hubspotBilling ? "Licences facturées" : "Utilisateurs",
+            value: hubspotBilling
+              ? `${hubspotBilling.usedSeats}/${hubspotBilling.totalSeats}`
+              : `${hubspotUsers?.length || 0}`,
           },
-          {
-            label: "Actifs",
-            value: `${hubspotUsers?.filter((user) => user.isActive).length || 0}`,
-          },
+          ...getToolSpendStats(hubspotBilling).slice(0, 1),
         ],
       });
     }
@@ -192,17 +223,16 @@ export default function Dashboard() {
         description: "Téléphonie cloud professionnelle",
         icon: "onoff",
         category: "Communication",
-        status: "active",
-        monthlySpend: 0,
+        status: pendingToolIds.includes("onoff") ? "pending" : "active",
+        monthlySpend: onoffBilling?.monthlyCost,
+        seats: onoffBilling?.totalSeats,
+        usedSeats: onoffBilling?.usedSeats,
         stats: [
           {
-            label: "Membres",
-            value: `${onoffMembersCount}`,
+            label: onoffBilling ? "Licences facturées" : "Membres",
+            value: onoffBilling ? `${onoffBilling.usedSeats}/${onoffBilling.totalSeats}` : `${onoffMembersCount}`,
           },
-          {
-            label: "Numéros",
-            value: `${onoffNumbersCount}`,
-          },
+          ...getToolSpendStats(onoffBilling).slice(0, 1),
         ],
       });
     }
@@ -211,7 +241,7 @@ export default function Dashboard() {
   }, [
     googleSeats,
     googleUsedSeats,
-    googleUsers.length,
+    billingTools,
     hubspotUsers,
     isGoogleConnected,
     isHubSpotConnected,
@@ -219,8 +249,8 @@ export default function Dashboard() {
     isNotionConnected,
     isOnOffConnected,
     isSlackConnected,
+    pendingToolIds,
     onoffMembersCount,
-    onoffNumbersCount,
   ]);
 
   const filteredTools = tools.filter((tool) => {
@@ -232,7 +262,8 @@ export default function Dashboard() {
 
   const activeTools = tools.filter(t => t.status === "active");
   const connectedIntegrations = tools.length;
-  const totalSpend = activeTools.reduce((sum, t) => sum + (t.monthlySpend || 0), 0);
+  const totalSpend = billingSummary.monthlySpend;
+  const hasBillingData = billingTools.length > 0;
   const totalSeats = activeTools.reduce((sum, t) => sum + (t.seats || 0), 0);
   const usedSeats = activeTools.reduce((sum, t) => sum + (t.usedSeats || 0), 0);
 
@@ -251,6 +282,16 @@ export default function Dashboard() {
           </p>
         </motion.div>
 
+        {billingError && (
+          <motion.div
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="mb-6 rounded-lg border border-warning/20 bg-warning/10 p-4 text-sm text-warning"
+          >
+            {billingError}
+          </motion.div>
+        )}
+
         {/* Stats */}
         <motion.div
           initial={{ opacity: 0, y: 10 }}
@@ -267,9 +308,10 @@ export default function Dashboard() {
           />
           <StatsCard
             title="Dépenses mensuelles"
-            value={`€${totalSpend.toLocaleString()}`}
+            value={hasBillingData ? `€${totalSpend.toLocaleString()}` : "Non suivi"}
+            subtitle={hasBillingData ? "Depuis les données Finance" : "Connectez Supabase ou ajoutez des coûts"}
             icon={CreditCard}
-            trend={{ value: 12, isPositive: false }}
+            variant={hasBillingData ? "default" : "warning"}
           />
           <StatsCard
             title="Licences utilisées"
@@ -407,6 +449,9 @@ export default function Dashboard() {
         tool={selectedTool}
         open={accessRequestOpen}
         onOpenChange={setAccessRequestOpen}
+        onRequestCreated={(toolId) => {
+          setPendingToolIds((current) => current.includes(toolId) ? current : [...current, toolId]);
+        }}
       />
     </DashboardLayout>
   );

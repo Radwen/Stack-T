@@ -11,36 +11,58 @@ export type Database = {
     Tables: {
       access_requests: {
         Row: {
+          decision_note: string | null
           id: string
+          lifecycle_request_id: string | null
           notes: string | null
           requested_at: string
           resolved_at: string | null
           resolved_by: string | null
+          reviewer_id: string | null
           status: string | null
-          tool_id: string
+          tool_category: string | null
+          tool_id: string | null
+          tool_name: string | null
           user_id: string
         }
         Insert: {
+          decision_note?: string | null
           id?: string
+          lifecycle_request_id?: string | null
           notes?: string | null
           requested_at?: string
           resolved_at?: string | null
           resolved_by?: string | null
+          reviewer_id?: string | null
           status?: string | null
-          tool_id: string
+          tool_category?: string | null
+          tool_id?: string | null
+          tool_name?: string | null
           user_id: string
         }
         Update: {
+          decision_note?: string | null
           id?: string
+          lifecycle_request_id?: string | null
           notes?: string | null
           requested_at?: string
           resolved_at?: string | null
           resolved_by?: string | null
+          reviewer_id?: string | null
           status?: string | null
-          tool_id?: string
+          tool_category?: string | null
+          tool_id?: string | null
+          tool_name?: string | null
           user_id?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "access_requests_lifecycle_request_id_fkey"
+            columns: ["lifecycle_request_id"]
+            isOneToOne: false
+            referencedRelation: "lifecycle_requests"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "access_requests_tool_id_fkey"
             columns: ["tool_id"]
@@ -154,6 +176,57 @@ export type Database = {
           },
         ]
       }
+      integration_requests: {
+        Row: {
+          category: string
+          connection: string
+          created_at: string
+          id: string
+          integration_id: string
+          integration_name: string
+          last_requested_at: string
+          notes: string | null
+          priority: string
+          request_count: number
+          requested_capabilities: string[]
+          status: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          category: string
+          connection?: string
+          created_at?: string
+          id?: string
+          integration_id: string
+          integration_name: string
+          last_requested_at?: string
+          notes?: string | null
+          priority?: string
+          request_count?: number
+          requested_capabilities?: string[]
+          status?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          category?: string
+          connection?: string
+          created_at?: string
+          id?: string
+          integration_id?: string
+          integration_name?: string
+          last_requested_at?: string
+          notes?: string | null
+          priority?: string
+          request_count?: number
+          requested_capabilities?: string[]
+          status?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       invitations: {
         Row: {
           accepted_at: string | null
@@ -189,6 +262,219 @@ export type Database = {
           token?: string
         }
         Relationships: []
+      }
+      lifecycle_events: {
+        Row: {
+          actor_id: string | null
+          created_at: string
+          event_type: string
+          id: string
+          lifecycle_request_id: string
+          lifecycle_request_tool_id: string | null
+          message: string
+          metadata: Json
+          status: string
+        }
+        Insert: {
+          actor_id?: string | null
+          created_at?: string
+          event_type: string
+          id?: string
+          lifecycle_request_id: string
+          lifecycle_request_tool_id?: string | null
+          message: string
+          metadata?: Json
+          status?: string
+        }
+        Update: {
+          actor_id?: string | null
+          created_at?: string
+          event_type?: string
+          id?: string
+          lifecycle_request_id?: string
+          lifecycle_request_tool_id?: string | null
+          message?: string
+          metadata?: Json
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "lifecycle_events_lifecycle_request_id_fkey"
+            columns: ["lifecycle_request_id"]
+            isOneToOne: false
+            referencedRelation: "lifecycle_requests"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "lifecycle_events_lifecycle_request_tool_id_fkey"
+            columns: ["lifecycle_request_tool_id"]
+            isOneToOne: false
+            referencedRelation: "lifecycle_request_tools"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      lifecycle_request_tools: {
+        Row: {
+          action_label: string
+          capability_key: string
+          capability_status: string
+          created_at: string
+          execution_detail: string | null
+          execution_status: string
+          id: string
+          integration_id: string
+          integration_name: string
+          is_executable: boolean
+          lifecycle_request_id: string
+          metadata: Json
+          updated_at: string
+        }
+        Insert: {
+          action_label: string
+          capability_key: string
+          capability_status: string
+          created_at?: string
+          execution_detail?: string | null
+          execution_status?: string
+          id?: string
+          integration_id: string
+          integration_name: string
+          is_executable?: boolean
+          lifecycle_request_id: string
+          metadata?: Json
+          updated_at?: string
+        }
+        Update: {
+          action_label?: string
+          capability_key?: string
+          capability_status?: string
+          created_at?: string
+          execution_detail?: string | null
+          execution_status?: string
+          id?: string
+          integration_id?: string
+          integration_name?: string
+          is_executable?: boolean
+          lifecycle_request_id?: string
+          metadata?: Json
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "lifecycle_request_tools_lifecycle_request_id_fkey"
+            columns: ["lifecycle_request_id"]
+            isOneToOne: false
+            referencedRelation: "lifecycle_requests"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      lifecycle_requests: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          effective_date: string | null
+          executable_tool_count: number
+          id: string
+          manual_tool_count: number
+          metadata: Json
+          mode: string
+          selected_tool_count: number
+          status: string
+          target_first_name: string | null
+          target_last_name: string | null
+          target_personal_email: string | null
+          target_role: string | null
+          target_work_email: string | null
+          team_id: string | null
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          effective_date?: string | null
+          executable_tool_count?: number
+          id?: string
+          manual_tool_count?: number
+          metadata?: Json
+          mode: string
+          selected_tool_count?: number
+          status?: string
+          target_first_name?: string | null
+          target_last_name?: string | null
+          target_personal_email?: string | null
+          target_role?: string | null
+          target_work_email?: string | null
+          team_id?: string | null
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          effective_date?: string | null
+          executable_tool_count?: number
+          id?: string
+          manual_tool_count?: number
+          metadata?: Json
+          mode?: string
+          selected_tool_count?: number
+          status?: string
+          target_first_name?: string | null
+          target_last_name?: string | null
+          target_personal_email?: string | null
+          target_role?: string | null
+          target_work_email?: string | null
+          team_id?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "lifecycle_requests_team_id_fkey"
+            columns: ["team_id"]
+            isOneToOne: false
+            referencedRelation: "teams"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      integration_credentials: {
+        Row: {
+          id: string
+          user_id: string
+          integration_id: string
+          credential_type: string
+          secret_value: string
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          user_id: string
+          integration_id: string
+          credential_type?: string
+          secret_value: string
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          user_id?: string
+          integration_id?: string
+          credential_type?: string
+          secret_value?: string
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "integration_credentials_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       profiles: {
         Row: {
@@ -303,13 +589,20 @@ export type Database = {
       tools: {
         Row: {
           category: string
+          billing_source: string
+          cost_allocation_percent: number
           created_at: string
+          currency: string
           description: string | null
           id: string
           is_active: boolean | null
           logo_url: string | null
+          linked_contract_id: string | null
           monthly_cost: number | null
           name: string
+          owner_email: string | null
+          renewal_date: string | null
+          team_id: string | null
           total_seats: number | null
           updated_at: string
           used_seats: number | null
@@ -317,14 +610,21 @@ export type Database = {
           user_id: string | null
         }
         Insert: {
+          billing_source?: string
           category: string
+          cost_allocation_percent?: number
           created_at?: string
+          currency?: string
           description?: string | null
           id?: string
           is_active?: boolean | null
           logo_url?: string | null
+          linked_contract_id?: string | null
           monthly_cost?: number | null
           name: string
+          owner_email?: string | null
+          renewal_date?: string | null
+          team_id?: string | null
           total_seats?: number | null
           updated_at?: string
           used_seats?: number | null
@@ -332,14 +632,21 @@ export type Database = {
           user_id?: string | null
         }
         Update: {
+          billing_source?: string
           category?: string
+          cost_allocation_percent?: number
           created_at?: string
+          currency?: string
           description?: string | null
           id?: string
           is_active?: boolean | null
           logo_url?: string | null
+          linked_contract_id?: string | null
           monthly_cost?: number | null
           name?: string
+          owner_email?: string | null
+          renewal_date?: string | null
+          team_id?: string | null
           total_seats?: number | null
           updated_at?: string
           used_seats?: number | null
@@ -347,6 +654,20 @@ export type Database = {
           user_id?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "tools_linked_contract_id_fkey"
+            columns: ["linked_contract_id"]
+            isOneToOne: false
+            referencedRelation: "contracts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tools_team_id_fkey"
+            columns: ["team_id"]
+            isOneToOne: false
+            referencedRelation: "teams"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "tools_user_id_fkey"
             columns: ["user_id"]

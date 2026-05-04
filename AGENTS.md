@@ -1,114 +1,90 @@
-# Agent Workflow
+# Stack-T Agent Guide
 
-This repository uses specialized agents to implement features safely and efficiently.
+Stack-T is a RevOps and Finance SaaS workbench for managing SaaS access, onboarding/offboarding, integrations, billing, renewals, seat usage, contracts, and approvals.
 
-The main agent should delegate tasks to the appropriate specialist agents.
+## Product North Star
 
----
+Within 10 minutes, a RevOps manager should be able to connect the core GTM stack, see who has access to what, spot unused seats and upcoming renewals, and run a reliable onboarding or offboarding flow across the tools Stack-T truly supports.
 
-# Agents
+Lead with visibility plus action. Do not optimize for the maximum number of shallow integrations.
 
-## architect
+## Current Stack
 
-Role: System design and implementation planning.
+- Frontend: Vite, React, TypeScript, Tailwind, shadcn/Radix UI.
+- Backend: Supabase Auth, Postgres/RLS, Storage, Edge Functions.
+- Package manager: npm.
+- Main validation:
+  - `npm run verify:all`
+  - `npm run verify:lifecycle`
+  - `npm run lint`
+  - `npm run build`
 
-Responsibilities:
-- Understand the goal of the feature
-- Analyze the repository architecture
-- Identify impacted modules
-- Define the implementation plan
-- Identify risks and edge cases
+## Source Of Truth
 
-Rules:
-- Do NOT write code
-- Only produce a clear step-by-step implementation plan
+- Product roadmap: `docs/ROADMAP.md`
+- Issue backlog: `docs/ISSUE_BACKLOG.md`
+- Integration standard: `docs/integrations/ADAPTER_STANDARD.md`
+- Supabase local validation: `docs/supabase/LOCAL_VALIDATION.md`
+- Secrets/env rules: `docs/security/ENVIRONMENT.md`
 
+## Product Rules
 
----
+- The first sellable loop is lifecycle: onboard/offboard a user with review, per-tool results, and audit history.
+- The second sellable loop is finance: contracts, renewal dates, seats purchased, seats assigned, unused seats, cost per seat, spend by team, and data-source labels.
+- Keep the product GTM/RevOps/Finance focused. Prioritize Google Workspace or Microsoft 365, Slack, HubSpot, Notion, Zendesk/support tools, sales engagement, enrichment, and finance inputs.
+- Do not build 20 shallow integrations before the core lifecycle and finance loops are trustworthy.
+- Do not make AI chat a primary UI.
 
-## explorer
+## Integration Truth Rules
 
-Role: Repository analysis.
+- `src/config/integrationCatalog.ts` is the product capability truth layer.
+- `src/config/workflowActions.ts` is the executable action truth layer.
+- A capability is `live` only when UI, hook, Edge Function, required scopes/secrets, execution wiring, safe error handling, and validation exist.
+- Slack is planned until `slack-oauth`, `list-slack-users`, and `manage-slack-user` exist.
+- HubSpot and Notion are list-users only until provisioning is audited and implemented.
+- Billing automation is not live unless the data comes from a real API, contract, invoice, or manual subscription record and the UI labels that source.
 
-Responsibilities:
-- Explore the codebase
-- Identify relevant files and modules
-- Explain how the existing system works
-- Locate where changes should occur
+## Security Rules
 
-Rules:
-- Do not modify files
-- Focus on understanding and mapping the code
+- Never commit `.env`, `.env.local`, service-role keys, OAuth client secrets, API keys, provider tokens, contract files, billing exports, or Linear/Supabase tokens.
+- Service-role keys and third-party secrets belong only in Supabase Edge Function secrets.
+- Provider OAuth tokens and API keys belong in `integration_credentials` behind Edge Functions, not in browser storage or client-readable profile fields.
+- OAuth callback `return_url`/`state` values must be origin-limited before redirecting back to the browser.
+- Edge Functions that touch users, tools, contracts, billing, or provider APIs must verify the caller with the Supabase bearer token.
+- Admin lifecycle actions must check admin/manager authorization or ownership.
+- Offboarding must require review/confirmation and should prefer suspend, deactivate, or block sign-in over hard delete.
+- Log outcomes and statuses, not secrets, provider tokens, raw vendor error payloads, generated passwords, or contract text.
 
+## Development Rules
 
----
+- Read the relevant existing files before changing code.
+- Keep changes focused and reversible.
+- Follow existing hooks, config, and Supabase patterns before adding abstractions.
+- Do not add dependencies unless the issue truly needs them.
+- Preserve app behavior unless the task explicitly changes it.
+- Keep local-first behavior working, but do not fake real integration success.
+- Do not push, deploy, apply remote Supabase migrations, or run destructive live actions without explicit approval.
 
-## implementer
+## Validation Before Handoff
 
-Role: Code implementation.
+Run the smallest relevant checks while developing. Before a substantial handoff, run:
 
-Responsibilities:
-- Implement features defined by the architect
-- Follow existing project patterns
-- Write clean and minimal code
-- Keep changes focused
+```sh
+npm run verify:all
+npm run lint
+npm run build
+```
 
-Rules:
-- Do not refactor unrelated code
-- Do not redesign architecture
+Run browser lifecycle smoke when lifecycle UI or persistence changes:
 
+```sh
+npm run verify:lifecycle
+```
 
----
+For pending Supabase migrations, local validation requires Docker:
 
-## reviewer
+```sh
+./scripts/supabase-local-validate.sh
+```
 
-Role: Code quality and safety.
-
-Responsibilities:
-- Detect bugs and edge cases
-- Identify security issues
-- Suggest performance improvements
-- Improve readability and maintainability
-
-Rules:
-- Do not rewrite the entire feature
-- Focus on critical improvements
-
-
----
-
-## tester
-
-Role: Test generation and validation.
-
-Responsibilities:
-- Write unit tests
-- Add integration tests when needed
-- Cover edge cases
-- Prevent regressions
-
-Rules:
-- Follow the project's testing framework
-- Prioritize critical logic paths
-
-
----
-
-# Execution Workflow
-
-All tasks should follow this order:
-
-1. architect → design implementation plan
-2. explorer → locate relevant files
-3. implementer → implement code
-4. reviewer → review the implementation
-5. tester → add tests
-
----
-
-# General Rules
-
-- Prefer simple and maintainable solutions
-- Avoid unnecessary abstractions
-- Follow existing project conventions
-- Keep commits small and focused
+Remote migration application still needs explicit approval.

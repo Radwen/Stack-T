@@ -5,6 +5,23 @@ const corsHeaders = {
     "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
+function getSafeReturnUrl(candidate: string | null, fallback: string) {
+    try {
+        const fallbackUrl = new URL(fallback);
+        const candidateUrl = new URL(candidate || fallback);
+        const isSameOrigin = candidateUrl.origin === fallbackUrl.origin;
+        const isLocalhost = ["localhost", "127.0.0.1", "::1"].includes(candidateUrl.hostname);
+
+        if (isSameOrigin || isLocalhost) {
+            return candidateUrl.toString();
+        }
+    } catch {
+        // Fall through to the configured frontend URL.
+    }
+
+    return fallback;
+}
+
 serve(async (req) => {
     if (req.method === "OPTIONS") {
         return new Response("ok", { headers: corsHeaders });
@@ -36,26 +53,21 @@ serve(async (req) => {
         // MODE 1: INITIATION (Frontend sent us here to start OAuth)
         if (!code) {
             // Get return URL from query params, default to env var or localhost
-            const returnUrl = url.searchParams.get("return_url") || defaultFrontendUrl;
+            const returnUrl = getSafeReturnUrl(url.searchParams.get("return_url"), defaultFrontendUrl);
 
             const hubspotAuthUrl = new URL("https://app.hubspot.com/oauth/authorize");
             hubspotAuthUrl.searchParams.set("client_id", clientId);
             hubspotAuthUrl.searchParams.set("redirect_uri", redirectUri);
-            hubspotAuthUrl.searchParams.set("scope", "oauth crm.objects.users.read");
+            hubspotAuthUrl.searchParams.set("scope", "oauth settings.users.read");
             // Pass the return URL as state so we get it back
             hubspotAuthUrl.searchParams.set("state", returnUrl);
 
-            console.log("Redirecting to HubSpot Auth:", hubspotAuthUrl.toString(), "with state:", returnUrl);
             return Response.redirect(hubspotAuthUrl.toString(), 302);
         }
 
         // MODE 2: CALLBACK (HubSpot sent us back with a code)
         // Exchange code for token
-        const state = url.searchParams.get("state");
-        // Use state as frontend URL if present, otherwise fallback
-        const finalFrontendUrl = state || defaultFrontendUrl;
-
-        console.log("Exchanging code for token with redirect_uri:", redirectUri);
+        const finalFrontendUrl = getSafeReturnUrl(url.searchParams.get("state"), defaultFrontendUrl);
 
         const tokenResponse = await fetch("https://api.hubapi.com/oauth/v1/token", {
             method: "POST",
@@ -74,11 +86,9 @@ serve(async (req) => {
         const tokenData = await tokenResponse.json();
 
         if (!tokenResponse.ok) {
-            console.error("HubSpot Token Error:", tokenData);
+            console.error("HubSpot token exchange failed:", tokenResponse.status);
             return Response.redirect(`${finalFrontendUrl}?hubspot_error=${encodeURIComponent(tokenData.message || tokenData.error || "token_exchange_failed")}`, 302);
         }
-
-        console.log("Token exchange successful");
 
         const accessToken = tokenData.access_token;
         const hubId = tokenData.hub_id;

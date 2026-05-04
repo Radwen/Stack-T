@@ -5,6 +5,23 @@ const corsHeaders = {
     "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
+function getSafeReturnUrl(candidate: string | null, fallback: string) {
+    try {
+        const fallbackUrl = new URL(fallback);
+        const candidateUrl = new URL(candidate || fallback);
+        const isSameOrigin = candidateUrl.origin === fallbackUrl.origin;
+        const isLocalhost = ["localhost", "127.0.0.1", "::1"].includes(candidateUrl.hostname);
+
+        if (isSameOrigin || isLocalhost) {
+            return candidateUrl.toString();
+        }
+    } catch {
+        // Fall through to the configured frontend URL.
+    }
+
+    return fallback;
+}
+
 serve(async (req) => {
     if (req.method === "OPTIONS") {
         return new Response("ok", { headers: corsHeaders });
@@ -36,7 +53,7 @@ serve(async (req) => {
         // MODE 1: INITIATION (Frontend sent us here to start OAuth)
         if (!code) {
             // Get return URL from query params, default to env var or localhost
-            const returnUrl = url.searchParams.get("return_url") || defaultFrontendUrl;
+            const returnUrl = getSafeReturnUrl(url.searchParams.get("return_url"), defaultFrontendUrl);
 
             const notionAuthUrl = new URL("https://api.notion.com/v1/oauth/authorize");
             notionAuthUrl.searchParams.set("client_id", clientId);
@@ -46,18 +63,13 @@ serve(async (req) => {
             // Pass the return URL as state so we get it back
             notionAuthUrl.searchParams.set("state", returnUrl);
 
-            console.log("Redirecting to Notion Auth:", notionAuthUrl.toString(), "with state:", returnUrl);
             return Response.redirect(notionAuthUrl.toString(), 302);
         }
 
         // MODE 2: CALLBACK (Notion sent us back with a code)
         // Exchange code for token
         const encoded = btoa(`${clientId}:${clientSecret}`);
-        const state = url.searchParams.get("state");
-        // Use state as frontend URL if present, otherwise fallback
-        const finalFrontendUrl = state || defaultFrontendUrl;
-
-        console.log("Exchanging code for token with redirect_uri:", redirectUri);
+        const finalFrontendUrl = getSafeReturnUrl(url.searchParams.get("state"), defaultFrontendUrl);
 
         const tokenResponse = await fetch("https://api.notion.com/v1/oauth/token", {
             method: "POST",
@@ -75,11 +87,9 @@ serve(async (req) => {
         const tokenData = await tokenResponse.json();
 
         if (!tokenResponse.ok) {
-            console.error("Notion Token Error:", tokenData);
+            console.error("Notion token exchange failed:", tokenResponse.status);
             return Response.redirect(`${finalFrontendUrl}?notion_error=${encodeURIComponent(tokenData.error_description || tokenData.error || "token_exchange_failed")}`, 302);
         }
-
-        console.log("Token exchange successful");
 
         const accessToken = tokenData.access_token;
         const workspaceName = tokenData.workspace_name;

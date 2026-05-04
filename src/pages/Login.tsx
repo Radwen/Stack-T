@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { Eye, EyeOff, Loader2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
+import { DEV_ADMIN_EMAIL, isDevAuthBypassEnabled } from "@/lib/devAuth";
 
 export default function Login() {
   const [email, setEmail] = useState("");
@@ -64,6 +65,14 @@ export default function Login() {
     }
   };
 
+  const handleDevAdminLogin = () => {
+    toast({
+      title: "Admin local active",
+      description: "Connexion dev sans Supabase.",
+    });
+    navigate("/dashboard/lifecycle");
+  };
+
   return (
     <div className="min-h-screen bg-gradient-hero flex items-center justify-center p-4">
       <motion.div
@@ -89,6 +98,18 @@ export default function Login() {
               Accédez à votre espace de gestion SaaS
             </p>
           </div>
+
+          {isDevAuthBypassEnabled && (
+            <div className="mb-4 rounded-lg border border-warning/20 bg-warning/10 p-4">
+              <p className="text-sm font-medium text-foreground">Mode admin local actif</p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Session admin: {DEV_ADMIN_EMAIL}
+              </p>
+              <Button type="button" variant="soft" size="sm" className="mt-3 w-full" onClick={handleDevAdminLogin}>
+                Entrer en admin local
+              </Button>
+            </div>
+          )}
 
           {/* Google Sign In Button */}
           <Button

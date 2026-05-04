@@ -5,8 +5,11 @@ import {
     emitIntegrationConnectionChanged,
     subscribeIntegrationConnectionChanges,
 } from "@/lib/integration-events";
-
-export const HUBSPOT_TOKEN_KEY = "hubspot_provider_token";
+import {
+    deleteIntegrationCredential,
+    getStoredIntegrationCredentialStatus,
+    storeIntegrationCredential,
+} from "@/lib/integrationCredentials";
 
 export interface HubSpotUser {
     id: string;
@@ -42,13 +45,7 @@ export function useHubSpotAuth() {
             return false;
         }
 
-        const { data } = await supabase
-            .from("profiles")
-            .select("hubspot_token")
-            .eq("user_id", user.id)
-            .single();
-
-        const nextHasToken = !!data?.hubspot_token;
+        const nextHasToken = await getStoredIntegrationCredentialStatus("hubspot");
         setHasToken(nextHasToken);
         return nextHasToken;
     }, []);
@@ -89,14 +86,7 @@ export function useHubSpotAuth() {
             const hubDomain = params.get("hubspot_hub_domain");
 
             if (token) {
-                // Save token to database
-                const { data: { user } } = await supabase.auth.getUser();
-                if (user) {
-                    await supabase
-                        .from("profiles")
-                        .update({ hubspot_token: token })
-                        .eq("user_id", user.id);
-                }
+                await storeIntegrationCredential("hubspot", token);
 
                 setHasToken(true);
                 emitIntegrationConnectionChanged("hubspot");
@@ -126,21 +116,12 @@ export function useHubSpotAuth() {
         const { data: { user } } = await supabase.auth.getUser();
         if (!user) return;
 
-        const { data: profile } = await supabase
-            .from("profiles")
-            .select("hubspot_token")
-            .eq("user_id", user.id)
-            .single();
-
-        const token = profile?.hubspot_token;
-        if (!token) return;
-
         setIsLoadingUsers(true);
         setError(null);
 
         try {
             const { data, error: fnError } = await supabase.functions.invoke("list-hubspot-users", {
-                body: { provider_token: token },
+                body: {},
             });
 
             if (fnError) throw fnError;
@@ -161,13 +142,7 @@ export function useHubSpotAuth() {
     const disconnectHubSpot = async () => {
         setIsDisconnecting(true);
         try {
-            const { data: { user } } = await supabase.auth.getUser();
-            if (user) {
-                await supabase
-                    .from("profiles")
-                    .update({ hubspot_token: null })
-                    .eq("user_id", user.id);
-            }
+            await deleteIntegrationCredential("hubspot");
             setHasToken(false);
             setHubSpotUsers([]);
             setWorkspaceInfo(null);
