@@ -19,6 +19,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { toast } from "sonner";
+import { supabase } from "@/integrations/supabase/client";
+import { isDevAuthBypassEnabled } from "@/lib/devAuth";
+import { useAuth } from "@/hooks/useAuth";
 
 interface RequestToolModalProps {
   open: boolean;
@@ -28,6 +31,7 @@ interface RequestToolModalProps {
 const categories = ["CRM", "Communication", "Productivité", "Développement", "Design", "RH", "Finance", "Marketing"];
 
 export function RequestToolModal({ open, onOpenChange }: RequestToolModalProps) {
+  const { user } = useAuth();
   const [toolName, setToolName] = useState("");
   const [category, setCategory] = useState("");
   const [reason, setReason] = useState("");
@@ -35,20 +39,48 @@ export function RequestToolModal({ open, onOpenChange }: RequestToolModalProps) 
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    if (!user) {
+      toast.error("Connexion requise");
+      return;
+    }
+
+    if (isDevAuthBypassEnabled) {
+      toast.error("Connect Supabase Auth before creating tool requests.");
+      return;
+    }
+
     setIsLoading(true);
-    
-    // Simulate API call
-    await new Promise(resolve => setTimeout(resolve, 1000));
-    
-    toast.success("Demande envoyée", {
-      description: `Votre demande pour ${toolName} a été soumise avec succès.`
-    });
-    
-    setIsLoading(false);
-    setToolName("");
-    setCategory("");
-    setReason("");
-    onOpenChange(false);
+
+    try {
+      const { error } = await supabase
+        .from("access_requests")
+        .insert({
+          user_id: user.id,
+          tool_id: null,
+          tool_name: toolName.trim(),
+          tool_category: category,
+          notes: reason,
+          status: "pending",
+        });
+
+      if (error) {
+        throw error;
+      }
+
+      toast.success("Demande envoyée", {
+        description: `Votre demande pour ${toolName} a été soumise avec succès.`,
+      });
+
+      setToolName("");
+      setCategory("");
+      setReason("");
+      onOpenChange(false);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Impossible d'envoyer la demande");
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   return (

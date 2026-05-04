@@ -1,6 +1,7 @@
 import { useEffect, useState, createContext, useContext } from "react";
 import { User, Session } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
+import { createDevAdminSession, createDevAdminUser, isDevAuthBypassEnabled } from "@/lib/devAuth";
 
 interface AuthContextType {
   user: User | null;
@@ -14,11 +15,19 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = useState<User | null>(null);
-  const [session, setSession] = useState<Session | null>(null);
-  const [loading, setLoading] = useState(true);
+  const devUser = isDevAuthBypassEnabled ? createDevAdminUser() : null;
+  const [user, setUser] = useState<User | null>(devUser);
+  const [session, setSession] = useState<Session | null>(
+    devUser ? createDevAdminSession(devUser) : null,
+  );
+  const [loading, setLoading] = useState(!isDevAuthBypassEnabled);
 
   useEffect(() => {
+    if (isDevAuthBypassEnabled) {
+      setLoading(false);
+      return;
+    }
+
     // Set up auth state listener FIRST
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
       (event, session) => {
@@ -45,6 +54,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const signUp = async (email: string, password: string, fullName: string) => {
+    if (isDevAuthBypassEnabled) {
+      const nextUser = createDevAdminUser();
+      const nextSession = createDevAdminSession(nextUser);
+      setUser(nextUser);
+      setSession(nextSession);
+      return { data: { user: nextUser, session: nextSession }, error: null };
+    }
+
     const { data, error } = await supabase.auth.signUp({
       email,
       password,
@@ -59,6 +76,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const signIn = async (email: string, password: string) => {
+    if (isDevAuthBypassEnabled) {
+      const nextUser = createDevAdminUser();
+      const nextSession = createDevAdminSession(nextUser);
+      setUser(nextUser);
+      setSession(nextSession);
+      return { error: null };
+    }
+
     const { error } = await supabase.auth.signInWithPassword({
       email,
       password,
@@ -67,6 +92,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const signOut = async () => {
+    if (isDevAuthBypassEnabled) {
+      const nextUser = createDevAdminUser();
+      setUser(nextUser);
+      setSession(createDevAdminSession(nextUser));
+      return;
+    }
+
     await supabase.auth.signOut();
   };
 

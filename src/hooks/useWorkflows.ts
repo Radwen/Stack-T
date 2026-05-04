@@ -12,6 +12,7 @@ interface UseWorkflowsReturn {
     workflows: WorkflowWithSteps[];
     isLoading: boolean;
     error: string | null;
+    totalRuns: number;
     refetch: () => Promise<void>;
     deleteWorkflow: (id: string) => Promise<boolean>;
     toggleWorkflow: (id: string, isActive: boolean) => Promise<boolean>;
@@ -30,19 +31,12 @@ interface PersistedWorkflowStepRow {
     action?: Partial<WorkflowAction> | null;
 }
 
-interface IntegrationProfileTokens {
-    slack_token: string | null;
-    notion_token: string | null;
-    hubspot_token: string | null;
-    onoff_api_key: string | null;
-}
-
 interface IntegrationCredentials {
     provider_token?: string | null;
     api_key?: string | null;
 }
 
-const PROVIDER_TOKEN_INTEGRATIONS = new Set(['google', 'microsoft', 'slack', 'notion', 'hubspot']);
+const PROVIDER_TOKEN_INTEGRATIONS = new Set(['google', 'microsoft']);
 
 function getBrowserStorageValue(
     storageType: 'localStorage' | 'sessionStorage',
@@ -105,7 +99,6 @@ async function fetchWorkflowSteps(workflowId: string): Promise<Array<WorkflowSte
 function getIntegrationCredentials(
     integrationId: string,
     session: Awaited<ReturnType<typeof supabase.auth.getSession>>['data']['session'],
-    profileTokens: IntegrationProfileTokens | null,
 ): IntegrationCredentials {
     const currentProvider = String(session?.user?.app_metadata?.provider ?? '');
     const currentProviderToken = session?.provider_token ?? null;
@@ -124,17 +117,10 @@ function getIntegrationCredentials(
         case 'microsoft':
             return { provider_token: microsoftProviderToken };
         case 'slack':
-            return { provider_token: profileTokens?.slack_token ?? null };
         case 'notion':
-            return { provider_token: profileTokens?.notion_token ?? null };
         case 'hubspot':
-            return { provider_token: profileTokens?.hubspot_token ?? null };
         case 'onoff':
-            return {
-                api_key: getBrowserStorageValue('localStorage', 'onoff_api_key')
-                    ?? profileTokens?.onoff_api_key
-                    ?? null,
-            };
+            return {};
         default:
             return {};
     }
@@ -165,6 +151,7 @@ export function useWorkflows(): UseWorkflowsReturn {
     const [workflows, setWorkflows] = useState<WorkflowWithSteps[]>([]);
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
+    const [totalRuns, setTotalRuns] = useState(0);
 
     const fetchWorkflows = useCallback(async () => {
         setIsLoading(true);
@@ -186,6 +173,24 @@ export function useWorkflows(): UseWorkflowsReturn {
                     steps: await fetchWorkflowSteps(workflow.id),
                 })),
             );
+
+            const workflowIds = workflowsWithSteps.map((workflow) => workflow.id);
+
+            if (workflowIds.length > 0) {
+                const { count, error: logsError } = await supabase
+                    .from('workflow_logs')
+                    .select('id', { count: 'exact', head: true })
+                    .in('workflow_id', workflowIds)
+                    .is('step_id', null);
+
+                if (logsError) {
+                    throw logsError;
+                }
+
+                setTotalRuns(count ?? 0);
+            } else {
+                setTotalRuns(0);
+            }
 
             setWorkflows(workflowsWithSteps);
         } catch (err) {
@@ -261,12 +266,6 @@ export function useWorkflows(): UseWorkflowsReturn {
                 return false;
             }
 
-            const { data: profileTokens } = await supabase
-                .from('profiles')
-                .select('slack_token, notion_token, hubspot_token, onoff_api_key')
-                .eq('user_id', session.user.id)
-                .maybeSingle();
-
             const { data: log, error: logError } = await supabase
                 .from('workflow_logs')
                 .insert({
@@ -320,13 +319,9 @@ export function useWorkflows(): UseWorkflowsReturn {
                         continue;
                     }
 
-                    const credentials = getIntegrationCredentials(step.action.integration_id, session, profileTokens);
+                    const credentials = getIntegrationCredentials(step.action.integration_id, session);
                     if (PROVIDER_TOKEN_INTEGRATIONS.has(step.action.integration_id) && !credentials.provider_token) {
                         throw new Error(`L'intégration ${getIntegrationLabel(step.action.integration_id)} n'est pas connectée.`);
-                    }
-
-                    if (step.action.integration_id === 'onoff' && !credentials.api_key) {
-                        throw new Error('La clé API OnOff est manquante.');
                     }
 
                     const response = await supabase.functions.invoke(step.action.edge_function, {
@@ -381,6 +376,7 @@ export function useWorkflows(): UseWorkflowsReturn {
             }
 
             toast.success('Workflow exécuté avec succès');
+            setTotalRuns((current) => current + 1);
             return true;
         } catch (err) {
             console.error('Error executing workflow:', err);
@@ -393,6 +389,7 @@ export function useWorkflows(): UseWorkflowsReturn {
         workflows,
         isLoading,
         error,
+        totalRuns,
         refetch: fetchWorkflows,
         deleteWorkflow,
         toggleWorkflow,

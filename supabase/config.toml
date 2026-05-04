@@ -3,6 +3,12 @@ project_id = "eihfslxczllotaoteyvr"
 [functions.list-google-users]
 verify_jwt = false
 
+[functions.slack-oauth]
+verify_jwt = false
+
+[functions.list-slack-users]
+verify_jwt = false
+
 [functions.hubspot-oauth]
 verify_jwt = false
 

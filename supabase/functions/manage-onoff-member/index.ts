@@ -1,4 +1,5 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -15,6 +16,99 @@ function jsonResponse(body: unknown, status = 200) {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     },
   );
+}
+
+function getBearerToken(req: Request) {
+  const authHeader = req.headers.get("Authorization");
+  if (!authHeader?.startsWith("Bearer ")) {
+    return null;
+  }
+
+  return authHeader.replace("Bearer ", "");
+}
+
+async function verifyAdminOrManager(req: Request) {
+  const token = getBearerToken(req);
+  if (!token) {
+    return { error: jsonResponse({ error: "Missing authorization header" }, 401) };
+  }
+
+  const supabaseUrl = Deno.env.get("SUPABASE_URL");
+  const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+
+  if (!supabaseUrl || !serviceRoleKey) {
+    return { error: jsonResponse({ error: "Supabase function secrets are not configured" }, 500) };
+  }
+
+  const supabase = createClient(supabaseUrl, serviceRoleKey);
+  const { data: { user }, error: userError } = await supabase.auth.getUser(token);
+
+  if (userError || !user) {
+    return { error: jsonResponse({ error: "Invalid token" }, 401) };
+  }
+
+  const { data: roleData } = await supabase
+    .from("user_roles")
+    .select("role")
+    .eq("user_id", user.id)
+    .in("role", ["admin", "manager"]);
+
+  if (roleData && roleData.length > 0) {
+    return { user, supabase };
+  }
+
+  const { data: anyRoles } = await supabase
+    .from("user_roles")
+    .select("id")
+    .limit(1);
+
+  if (anyRoles && anyRoles.length > 0) {
+    return { error: jsonResponse({ error: "Admin or manager access required" }, 403) };
+  }
+
+  return { user, supabase };
+}
+
+async function getStoredOnOffApiKey(
+  supabase: ReturnType<typeof createClient>,
+  userId: string,
+) {
+  const { data, error } = await supabase
+    .from("integration_credentials")
+    .select("secret_value")
+    .eq("user_id", userId)
+    .eq("integration_id", "onoff")
+    .eq("credential_type", "api_key")
+    .maybeSingle();
+
+  if (error) {
+    console.error("OnOff credential lookup failed:", error.message);
+    return null;
+  }
+
+  return typeof data?.secret_value === "string" ? data.secret_value : null;
+}
+
+async function deleteStoredOnOffApiKey(
+  supabase: ReturnType<typeof createClient>,
+  userId: string,
+) {
+  const { error } = await supabase
+    .from("integration_credentials")
+    .delete()
+    .eq("user_id", userId)
+    .eq("integration_id", "onoff")
+    .eq("credential_type", "api_key");
+
+  if (error) {
+    console.error("OnOff credential delete failed:", error.message);
+    throw new Error("Unable to remove OnOff credential");
+  }
+
+  await supabase
+    .from("profiles")
+    .update({ onoff_api_key: null })
+    .eq("user_id", userId);
 }
 
 async function parseResponse(response: Response) {
@@ -61,9 +155,21 @@ serve(async (req) => {
   }
 
   try {
+    const authResult = await verifyAdminOrManager(req);
+    if (authResult.error) {
+      return authResult.error;
+    }
+
     const { action, api_key, memberId, status, offset, limit } = await req.json();
 
-    if (!api_key) {
+    if (action === "disconnect") {
+      await deleteStoredOnOffApiKey(authResult.supabase, authResult.user.id);
+      return jsonResponse({ success: true });
+    }
+
+    const apiKey = api_key || await getStoredOnOffApiKey(authResult.supabase, authResult.user.id);
+
+    if (!apiKey) {
       return jsonResponse({ error: "Missing api_key" }, 400);
     }
 
@@ -85,14 +191,14 @@ serve(async (req) => {
         method: "GET",
         headers: {
           Accept: "application/json",
-          "X-API-Key": api_key,
+          "X-API-Key": apiKey,
         },
       });
 
       const payload = await parseResponse(response);
 
       if (!response.ok) {
-        console.error("OnOff numbers API error:", payload);
+        console.error("OnOff numbers API error status:", response.status);
         return jsonResponse(
           { error: getErrorMessage(payload, "Failed to fetch Onoff numbers") },
           response.status,
@@ -135,14 +241,14 @@ serve(async (req) => {
         method: "DELETE",
         headers: {
           Accept: "application/json",
-          "X-API-Key": api_key,
+          "X-API-Key": apiKey,
         },
       });
 
       const payload = await parseResponse(response);
 
       if (!response.ok) {
-        console.error("OnOff member delete API error:", payload);
+        console.error("OnOff member delete API error status:", response.status);
         return jsonResponse(
           {
             error: getErrorMessage(
@@ -164,7 +270,7 @@ serve(async (req) => {
 
     return jsonResponse({ error: "Invalid action" }, 400);
   } catch (error) {
-    console.error("Error:", error);
+    console.error("OnOff member function error:", error instanceof Error ? error.message : error);
     return jsonResponse({
       error: error instanceof Error ? error.message : "Unknown error",
     }, 500);

@@ -178,6 +178,57 @@ serve(async (req) => {
             );
         }
 
+        if (action === "suspend") {
+            if (!userId) {
+                return new Response(
+                    JSON.stringify({ error: "User ID is required" }),
+                    { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+                );
+            }
+
+            console.log(`Blocking Microsoft sign-in for user: ${userId}`);
+
+            const suspendResponse = await fetch(
+                `${GRAPH_API}/users/${userId}`,
+                {
+                    method: "PATCH",
+                    headers: {
+                        Authorization: `Bearer ${provider_token}`,
+                        "Content-Type": "application/json",
+                    },
+                    body: JSON.stringify({ accountEnabled: false }),
+                }
+            );
+
+            if (!suspendResponse.ok) {
+                const errorText = await suspendResponse.text();
+                console.error("Microsoft Graph API suspend error:", errorText);
+
+                let errorMessage = "Failed to block sign-in";
+                try {
+                    const errorData = JSON.parse(errorText);
+                    if (errorData.error?.message) {
+                        errorMessage = errorData.error.message;
+                    }
+                } catch {
+                    // Not JSON
+                }
+
+                return new Response(
+                    JSON.stringify({ error: errorMessage }),
+                    { status: suspendResponse.status, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+                );
+            }
+
+            return new Response(
+                JSON.stringify({
+                    success: true,
+                    message: "Connexion bloquée avec succès dans Microsoft 365.",
+                }),
+                { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+            );
+        }
+
         if (action === "delete") {
             if (!userId) {
                 return new Response(

@@ -6,8 +6,11 @@ import {
     emitIntegrationConnectionChanged,
     subscribeIntegrationConnectionChanges,
 } from "@/lib/integration-events";
-
-export const SLACK_TOKEN_KEY = "slack_provider_token";
+import {
+    deleteIntegrationCredential,
+    getStoredIntegrationCredentialStatus,
+    storeIntegrationCredential,
+} from "@/lib/integrationCredentials";
 
 export interface SlackUser {
     id: string;
@@ -50,13 +53,7 @@ export function useSlackAuth() {
             return false;
         }
 
-        const { data } = await supabase
-            .from("profiles")
-            .select("slack_token")
-            .eq("user_id", user.id)
-            .single();
-
-        const nextHasToken = !!data?.slack_token;
+        const nextHasToken = await getStoredIntegrationCredentialStatus("slack");
         setHasToken(nextHasToken);
         return nextHasToken;
     }, []);
@@ -73,23 +70,12 @@ export function useSlackAuth() {
         };
     }, [refreshSlackConnection]);
 
-    const connectSlack = async (clientId: string) => {
+    const connectSlack = async () => {
         setIsConnecting(true);
         setError(null);
 
-        // OAuth Flow: Redirect to Real OAuth
-        // Redirect URI must match what is in Slack App Dashboard and our edge function
-        // For development, we use the specific edge function URL
-        const redirectUri = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/slack-oauth`;
-
-        // Scopes needed
-        const scopes = "users:read,users:read.email,team:read";
-
-        // Construct URL
-        // IMPORANT: using user_scope ensures we ask for a User Token, not a Bot token, which avoids the "app not configured with a bot" error
-        const url = `https://slack.com/oauth/v2/authorize?client_id=${clientId}&user_scope=${scopes}&redirect_uri=${encodeURIComponent(redirectUri)}`;
-
-        // Redirect
+        const returnUrl = encodeURIComponent(window.location.href);
+        const url = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/slack-oauth?return_url=${returnUrl}`;
         window.location.href = url;
     };
 
@@ -99,18 +85,19 @@ export function useSlackAuth() {
             const params = new URLSearchParams(window.location.search);
             const token = params.get("slack_token");
             const errorParam = params.get("error");
+            const workspaceName = params.get("slack_workspace_name");
 
             if (token) {
-                // Save token to database
-                const { data: { user } } = await supabase.auth.getUser();
-                if (user) {
-                    await supabase
-                        .from("profiles")
-                        .update({ slack_token: token })
-                        .eq("user_id", user.id);
-                }
+                await storeIntegrationCredential("slack", token);
 
                 setHasToken(true);
+                if (workspaceName) {
+                    setWorkspaceInfo({
+                        name: workspaceName,
+                        totalMembers: 0,
+                        admins: 0,
+                    });
+                }
                 emitIntegrationConnectionChanged("slack");
                 setSlackUsers([]); // Force refresh state
                 toast.success("Slack connecté avec succès !");
@@ -118,6 +105,7 @@ export function useSlackAuth() {
                 // Clean URL without reloading
                 const url = new URL(window.location.href);
                 url.searchParams.delete("slack_token");
+                url.searchParams.delete("slack_workspace_name");
                 window.history.replaceState({}, "", url.toString());
             } else if (errorParam) {
                 toast.error(`Erreur Slack : ${errorParam}`);
@@ -144,13 +132,7 @@ export function useSlackAuth() {
                 throw new Error("Token invalide ou permissions insuffisantes");
             }
 
-            const { data: { user } } = await supabase.auth.getUser();
-            if (user) {
-                await supabase
-                    .from("profiles")
-                    .update({ slack_token: token })
-                    .eq("user_id", user.id);
-            }
+            await storeIntegrationCredential("slack", token);
 
             setHasToken(true);
             emitIntegrationConnectionChanged("slack");
@@ -174,13 +156,7 @@ export function useSlackAuth() {
     const disconnectSlack = async () => {
         setIsDisconnecting(true);
         try {
-            const { data: { user } } = await supabase.auth.getUser();
-            if (user) {
-                await supabase
-                    .from("profiles")
-                    .update({ slack_token: null })
-                    .eq("user_id", user.id);
-            }
+            await deleteIntegrationCredential("slack");
             setHasToken(false);
             setSlackUsers([]);
             setWorkspaceInfo(null);
@@ -197,27 +173,25 @@ export function useSlackAuth() {
         const { data: { user } } = await supabase.auth.getUser();
         if (!user) return;
 
-        const { data: profile } = await supabase
-            .from("profiles")
-            .select("slack_token")
-            .eq("user_id", user.id)
-            .single();
-
-        const token = profile?.slack_token;
-        if (!token) return;
-
         setIsLoadingUsers(true);
         setError(null);
 
         try {
             const { data, error: fnError } = await supabase.functions.invoke("list-slack-users", {
-                body: { provider_token: token },
+                body: {},
             });
 
             if (fnError) throw fnError;
             if (data.error) throw new Error(data.error);
 
             setSlackUsers(data.users || []);
+            if (data.meta) {
+                setWorkspaceInfo((current) => ({
+                    name: current?.name || "Slack",
+                    totalMembers: data.meta.active || data.meta.total || 0,
+                    admins: data.meta.admins || 0,
+                }));
+            }
             return data;
         } catch (err: any) {
             console.error("Error fetching Slack users:", err);
@@ -229,79 +203,20 @@ export function useSlackAuth() {
     };
 
     const inviteSlackUser = async (email: string, channels?: string[]) => {
-        const { data: { user } } = await supabase.auth.getUser();
-        if (!user) return { success: false, error: "Non authentifié" };
-
-        const { data: profile } = await supabase
-            .from("profiles")
-            .select("slack_token")
-            .eq("user_id", user.id)
-            .single();
-
-        const token = profile?.slack_token;
-        if (!token) return { success: false, error: "Non connecté" };
-
-        setIsInvitingUser(true);
-        setError(null);
-
-        try {
-            const { data, error: fnError } = await supabase.functions.invoke("manage-slack-user", {
-                body: {
-                    action: "invite",
-                    provider_token: token,
-                    email,
-                    channels
-                },
-            });
-
-            if (fnError) throw fnError;
-            if (data.error) return { success: false, error: data.error };
-
-            return { success: true, message: data.message };
-        } catch (err: any) {
-            return { success: false, error: err.message };
-        } finally {
-            setIsInvitingUser(false);
-        }
+        void email;
+        void channels;
+        return {
+            success: false,
+            error: "Slack invite requires Enterprise Grid Admin API support and is not connected in Stack-T yet.",
+        };
     };
 
     const deleteSlackUser = async (userId: string) => {
-        const { data: { user } } = await supabase.auth.getUser();
-        if (!user) return { success: false, error: "Non authentifié" };
-
-        const { data: profile } = await supabase
-            .from("profiles")
-            .select("slack_token")
-            .eq("user_id", user.id)
-            .single();
-
-        const token = profile?.slack_token;
-        if (!token) return { success: false, error: "Non connecté" };
-
-        setIsDeletingUser(true); // Reusing state for delete
-        setError(null);
-
-        try {
-            const { data, error: fnError } = await supabase.functions.invoke("manage-slack-user", {
-                body: {
-                    action: "delete",
-                    provider_token: token,
-                    userId,
-                },
-            });
-
-            if (fnError) throw fnError;
-            if (data.error) return { success: false, error: data.error };
-
-            // Refresh list
-            await fetchSlackUsers();
-
-            return { success: true };
-        } catch (err: any) {
-            return { success: false, error: err.message };
-        } finally {
-            setIsDeletingUser(false);
-        }
+        void userId;
+        return {
+            success: false,
+            error: "Slack removal requires Enterprise Grid Admin API support and is not connected in Stack-T yet.",
+        };
     };
 
     return {

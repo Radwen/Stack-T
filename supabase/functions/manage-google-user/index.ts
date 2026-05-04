@@ -196,6 +196,65 @@ serve(async (req) => {
       );
     }
 
+    if (action === "suspend") {
+      if (!userId) {
+        return new Response(
+          JSON.stringify({ error: "User ID is required" }),
+          { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
+      console.log(`Suspending user: ${userId}`);
+
+      const suspendResponse = await fetch(
+        `https://admin.googleapis.com/admin/directory/v1/users/${encodeURIComponent(userId)}`,
+        {
+          method: "PATCH",
+          headers: {
+            Authorization: `Bearer ${provider_token}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ suspended: true }),
+        }
+      );
+
+      if (!suspendResponse.ok) {
+        const errorText = await suspendResponse.text();
+        console.error("Google API suspend error:", errorText);
+
+        let errorMessage = "Failed to suspend user";
+        try {
+          const errorData = JSON.parse(errorText);
+          if (errorData.error?.message) {
+            errorMessage = errorData.error.message;
+          }
+        } catch {
+          // Not JSON
+        }
+
+        return new Response(
+          JSON.stringify({ error: errorMessage }),
+          { status: suspendResponse.status, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
+      const suspendedUser = await suspendResponse.json();
+      console.log("User suspended successfully:", suspendedUser.primaryEmail);
+
+      return new Response(
+        JSON.stringify({
+          success: true,
+          user: {
+            id: suspendedUser.id,
+            email: suspendedUser.primaryEmail,
+            name: suspendedUser.name ? `${suspendedUser.name.givenName} ${suspendedUser.name.familyName}` : suspendedUser.primaryEmail,
+          },
+          message: "Utilisateur suspendu avec succès dans Google Workspace.",
+        }),
+        { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
     if (action === "delete") {
       if (!userId) {
         return new Response(

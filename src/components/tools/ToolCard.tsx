@@ -59,7 +59,9 @@ export function ToolCard({ tool, onRequestAccess, onOpenTool }: ToolCardProps) {
     },
     {
       label: "Coût",
-      value: `€${tool.monthlySpend?.toLocaleString() ?? 0}/mois`,
+      value: typeof tool.monthlySpend === "number"
+        ? `€${tool.monthlySpend.toLocaleString()}/mois`
+        : "Non suivi",
     },
   ];
 

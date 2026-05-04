@@ -106,7 +106,7 @@ serve(async (req) => {
           console.log("Directory API returned", directoryData.users?.length || 0, "users");
 
           // Try to fetch license information for multiple SKUs
-          let licenseMap: Record<string, { skuId: string; productId: string; skuName?: string }> = {};
+          const licenseMap: Record<string, { skuId: string; productId: string; skuName?: string }> = {};
           
           // List of common Workspace SKUs to check
           const skusToCheck = [

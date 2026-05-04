@@ -5,8 +5,11 @@ import {
     emitIntegrationConnectionChanged,
     subscribeIntegrationConnectionChanges,
 } from "@/lib/integration-events";
-
-export const NOTION_TOKEN_KEY = "notion_provider_token";
+import {
+    deleteIntegrationCredential,
+    getStoredIntegrationCredentialStatus,
+    storeIntegrationCredential,
+} from "@/lib/integrationCredentials";
 
 export interface NotionUser {
     id: string;
@@ -42,13 +45,7 @@ export function useNotionAuth() {
             return false;
         }
 
-        const { data } = await supabase
-            .from("profiles")
-            .select("notion_token")
-            .eq("user_id", user.id)
-            .single();
-
-        const nextHasToken = !!data?.notion_token;
+        const nextHasToken = await getStoredIntegrationCredentialStatus("notion");
         setHasToken(nextHasToken);
         return nextHasToken;
     }, []);
@@ -89,14 +86,7 @@ export function useNotionAuth() {
             const workspaceIcon = params.get("notion_workspace_icon");
 
             if (token) {
-                // Save token to database
-                const { data: { user } } = await supabase.auth.getUser();
-                if (user) {
-                    await supabase
-                        .from("profiles")
-                        .update({ notion_token: token })
-                        .eq("user_id", user.id);
-                }
+                await storeIntegrationCredential("notion", token);
 
                 setHasToken(true);
                 emitIntegrationConnectionChanged("notion");
@@ -126,21 +116,12 @@ export function useNotionAuth() {
         const { data: { user } } = await supabase.auth.getUser();
         if (!user) return;
 
-        const { data: profile } = await supabase
-            .from("profiles")
-            .select("notion_token")
-            .eq("user_id", user.id)
-            .single();
-
-        const token = profile?.notion_token;
-        if (!token) return;
-
         setIsLoadingUsers(true);
         setError(null);
 
         try {
             const { data, error: fnError } = await supabase.functions.invoke("list-notion-users", {
-                body: { provider_token: token },
+                body: {},
             });
 
             if (fnError) throw fnError;
@@ -161,13 +142,7 @@ export function useNotionAuth() {
     const disconnectNotion = async () => {
         setIsDisconnecting(true);
         try {
-            const { data: { user } } = await supabase.auth.getUser();
-            if (user) {
-                await supabase
-                    .from("profiles")
-                    .update({ notion_token: null })
-                    .eq("user_id", user.id);
-            }
+            await deleteIntegrationCredential("notion");
             setHasToken(false);
             setNotionUsers([]);
             setWorkspaceInfo(null);

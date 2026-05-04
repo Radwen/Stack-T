@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "supabase-stack-t": {
+      "type": "http",
+      "url": "https://mcp.supabase.com/mcp?project_ref=eihfslxczllotaoteyvr&features=docs,database,debugging,development,functions"
+    }
+  }
+}

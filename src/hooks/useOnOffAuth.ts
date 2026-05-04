@@ -5,8 +5,6 @@ import {
   subscribeIntegrationConnectionChanges,
 } from "@/lib/integration-events";
 
-const ONOFF_API_KEY_STORAGE_KEY = "onoff_api_key";
-
 export interface OnOffMember {
   id: string;
   firstName?: string;
@@ -41,30 +39,6 @@ async function getCurrentUserId() {
   } = await supabase.auth.getUser();
 
   return user?.id ?? null;
-}
-
-async function getStoredApiKey() {
-  if (typeof window !== "undefined") {
-    const localKey = window.localStorage.getItem(ONOFF_API_KEY_STORAGE_KEY);
-    if (localKey) {
-      return localKey;
-    }
-  }
-
-  const userId = await getCurrentUserId();
-  if (!userId) return null;
-
-  const { data, error } = await supabase
-    .from("profiles")
-    .select("onoff_api_key")
-    .eq("user_id", userId)
-    .single();
-
-  if (error) {
-    return null;
-  }
-
-  return data?.onoff_api_key ?? null;
 }
 
 function getErrorMessage(error: unknown, fallback: string) {
@@ -113,18 +87,6 @@ async function getFunctionErrorMessage(error: unknown, fallback: string) {
   return getErrorMessage(error, fallback);
 }
 
-function persistApiKeyLocally(apiKey: string | null) {
-  if (typeof window === "undefined") {
-    return;
-  }
-
-  if (apiKey) {
-    window.localStorage.setItem(ONOFF_API_KEY_STORAGE_KEY, apiKey);
-  } else {
-    window.localStorage.removeItem(ONOFF_API_KEY_STORAGE_KEY);
-  }
-}
-
 export function useOnOffAuth() {
   const [isConnecting, setIsConnecting] = useState(false);
   const [isLoadingMembers, setIsLoadingMembers] = useState(false);
@@ -138,8 +100,10 @@ export function useOnOffAuth() {
   const [deletingMemberId, setDeletingMemberId] = useState<string | null>(null);
 
   const refreshOnOffConnection = useCallback(async () => {
-    const apiKey = await getStoredApiKey();
-    const nextHasToken = !!apiKey;
+    const { data, error: fnError } = await supabase.functions.invoke("list-onoff-members", {
+      body: { action: "status" },
+    });
+    const nextHasToken = !fnError && data?.success === true && data?.connected === true;
     setHasToken(nextHasToken);
     return nextHasToken;
   }, []);
@@ -157,18 +121,16 @@ export function useOnOffAuth() {
   }, [refreshOnOffConnection]);
 
   const fetchOnOffMembers = useCallback(async (apiKeyOverride?: string) => {
-    const apiKey = apiKeyOverride ?? await getStoredApiKey();
-    if (!apiKey) {
-      setHasToken(false);
-      return { success: false, error: "Clé API OnOff manquante" };
-    }
-
     setIsLoadingMembers(true);
     setError(null);
 
     try {
       const { data, error: fnError } = await supabase.functions.invoke("list-onoff-members", {
-        body: { api_key: apiKey, limit: 100 },
+        body: {
+          api_key: apiKeyOverride?.trim() || undefined,
+          persist_credential: Boolean(apiKeyOverride),
+          limit: 100,
+        },
       });
 
       if (fnError) {
@@ -218,17 +180,8 @@ export function useOnOffAuth() {
       }
 
       const userId = await getCurrentUserId();
-      persistApiKeyLocally(apiKey.trim());
-
-      if (userId) {
-        const { error: updateError } = await supabase
-          .from("profiles")
-          .update({ onoff_api_key: apiKey.trim() })
-          .eq("user_id", userId);
-
-        if (updateError) {
-          console.warn("Unable to persist OnOff API key in profile, using local storage fallback", updateError);
-        }
+      if (!userId) {
+        throw new Error("Session expirée");
       }
 
       setHasToken(true);
@@ -244,12 +197,6 @@ export function useOnOffAuth() {
   }, [fetchOnOffMembers]);
 
   const fetchOnOffNumbers = useCallback(async (memberId: string, apiKeyOverride?: string) => {
-    const apiKey = apiKeyOverride ?? await getStoredApiKey();
-    if (!apiKey) {
-      setHasToken(false);
-      return { success: false, error: "Clé API OnOff manquante" };
-    }
-
     setLoadingMemberIds((current) => current.includes(memberId) ? current : [...current, memberId]);
     setError(null);
 
@@ -257,7 +204,7 @@ export function useOnOffAuth() {
       const { data, error: fnError } = await supabase.functions.invoke("manage-onoff-member", {
         body: {
           action: "list_numbers",
-          api_key: apiKey,
+          api_key: apiKeyOverride?.trim() || undefined,
           memberId,
           status: "used",
           limit: 100,
@@ -289,12 +236,6 @@ export function useOnOffAuth() {
   }, []);
 
   const deleteOnOffMember = useCallback(async (memberId: string) => {
-    const apiKey = await getStoredApiKey();
-    if (!apiKey) {
-      setHasToken(false);
-      return { success: false, error: "Clé API OnOff manquante" };
-    }
-
     setDeletingMemberId(memberId);
     setError(null);
 
@@ -302,7 +243,6 @@ export function useOnOffAuth() {
       const { data, error: fnError } = await supabase.functions.invoke("manage-onoff-member", {
         body: {
           action: "delete_member",
-          api_key: apiKey,
           memberId,
         },
       });
@@ -341,17 +281,20 @@ export function useOnOffAuth() {
 
     try {
       const userId = await getCurrentUserId();
-      persistApiKeyLocally(null);
+      if (!userId) {
+        throw new Error("Session expirée");
+      }
 
-      if (userId) {
-        const { error: updateError } = await supabase
-          .from("profiles")
-          .update({ onoff_api_key: null })
-          .eq("user_id", userId);
+      const { data, error: fnError } = await supabase.functions.invoke("manage-onoff-member", {
+        body: { action: "disconnect" },
+      });
 
-        if (updateError) {
-          console.warn("Unable to remove OnOff API key from profile, local storage cleared", updateError);
-        }
+      if (fnError) {
+        throw fnError;
+      }
+
+      if (!data?.success) {
+        throw new Error(data?.error || "Impossible de déconnecter OnOff");
       }
 
       setHasToken(false);
@@ -373,15 +316,8 @@ export function useOnOffAuth() {
   }, []);
 
   const checkOnOffConnection = useCallback(async () => {
-    const apiKey = await getStoredApiKey();
-    if (!apiKey) {
-      setHasToken(false);
-      return false;
-    }
-
-    const result = await fetchOnOffMembers(apiKey);
-    return result.success;
-  }, [fetchOnOffMembers]);
+    return refreshOnOffConnection();
+  }, [refreshOnOffConnection]);
 
   return {
     isConnecting,

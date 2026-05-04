@@ -7,6 +7,7 @@ import {
   BarChart3, 
   Settings, 
   Users,
+  UserCheck,
   Plug,
   Workflow,
   LogOut,
@@ -18,9 +19,10 @@ import { useState } from "react";
 
 const navigation = [
   { name: "Bibliothèque", href: "/dashboard", icon: LayoutGrid },
+  { name: "Cycle de vie", href: "/dashboard/lifecycle", icon: UserCheck },
   { name: "Contrats", href: "/dashboard/contracts", icon: FileCheck },
   { name: "Demandes", href: "/dashboard/requests", icon: FileText },
-  { name: "Analytics", href: "/dashboard/analytics", icon: BarChart3 },
+  { name: "Finance", href: "/dashboard/analytics", icon: BarChart3 },
   { name: "Équipes", href: "/dashboard/teams", icon: Users },
   { name: "Intégrations", href: "/dashboard/integrations", icon: Plug },
   { name: "Workflows", href: "/dashboard/workflows", icon: Workflow },

@@ -1,5 +1,5 @@
 import { motion } from "framer-motion";
-import { Check, X, Clock, User } from "lucide-react";
+import { Check, X, Clock, User, ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
@@ -14,12 +14,20 @@ export interface AccessRequest {
   status: "pending" | "approved" | "rejected";
   requestedAt: string;
   team: string;
+  decisionNote?: string | null;
+  lifecycleRequestId?: string | null;
+  reviewerId?: string | null;
+  reviewerName?: string | null;
+  reviewerEmail?: string | null;
 }
 
 interface RequestItemProps {
   request: AccessRequest;
   onApprove?: (requestId: string) => void;
   onReject?: (requestId: string) => void;
+  onAssignToMe?: (requestId: string) => void;
+  onOpenLifecycle?: (lifecycleRequestId: string) => void;
+  currentUserId?: string | null;
 }
 
 const statusConfig = {
@@ -40,8 +48,9 @@ const statusConfig = {
   },
 };
 
-export function RequestItem({ request, onApprove, onReject }: RequestItemProps) {
+export function RequestItem({ request, onApprove, onReject, onAssignToMe, onOpenLifecycle, currentUserId }: RequestItemProps) {
   const config = statusConfig[request.status];
+  const isAssignedToCurrentUser = Boolean(currentUserId && request.reviewerId === currentUserId);
 
   return (
     <motion.div
@@ -65,6 +74,14 @@ export function RequestItem({ request, onApprove, onReject }: RequestItemProps) 
         <div className="min-w-0">
           <p className="truncate font-medium text-foreground">{request.userName}</p>
           <p className="truncate text-sm text-muted-foreground">{request.team}</p>
+          <p className="truncate text-xs text-muted-foreground">
+            Owner: {request.reviewerName ?? request.reviewerEmail ?? "non assigne"}
+          </p>
+          {isAssignedToCurrentUser && (
+            <Badge variant="outline" className="mt-1 w-fit border-primary/20 bg-primary/5 text-primary">
+              A moi
+            </Badge>
+          )}
         </div>
       </div>
 
@@ -83,9 +100,14 @@ export function RequestItem({ request, onApprove, onReject }: RequestItemProps) 
       </Badge>
 
       {/* Date */}
-      <div className="flex items-center gap-1.5 text-sm text-muted-foreground shrink-0">
-        <Clock className="h-4 w-4" />
-        {request.requestedAt}
+      <div className="flex shrink-0 flex-col gap-1 text-sm text-muted-foreground">
+        <div className="flex items-center gap-1.5">
+          <Clock className="h-4 w-4" />
+          {request.requestedAt}
+        </div>
+        {request.decisionNote && request.status !== "pending" && (
+          <span className="max-w-52 truncate text-xs">{request.decisionNote}</span>
+        )}
       </div>
 
       {/* Actions */}
@@ -107,7 +129,27 @@ export function RequestItem({ request, onApprove, onReject }: RequestItemProps) 
             <X className="h-4 w-4" />
             Refuser
           </Button>
+          {!request.reviewerId && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => onAssignToMe?.(request.id)}
+            >
+              Prendre
+            </Button>
+          )}
         </div>
+      )}
+      {request.status === "approved" && request.lifecycleRequestId && (
+        <Button
+          variant="outline"
+          size="sm"
+          className="shrink-0"
+          onClick={() => onOpenLifecycle?.(request.lifecycleRequestId!)}
+        >
+          <ExternalLink className="h-4 w-4" />
+          Voir lifecycle
+        </Button>
       )}
     </motion.div>
   );

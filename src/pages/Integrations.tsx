@@ -1,6 +1,7 @@
 import { motion } from "framer-motion";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ToolLogo } from "@/components/tools/ToolLogo";
@@ -11,7 +12,11 @@ import {
   ExternalLink,
   RefreshCw,
   AlertCircle,
-  Loader2
+  Loader2,
+  UserPlus,
+  Users,
+  CreditCard,
+  CalendarClock
 } from "lucide-react";
 import { AddIntegrationModal } from "@/components/modals/AddIntegrationModal";
 import { GoogleWorkspaceModal } from "@/components/modals/GoogleWorkspaceModal";
@@ -26,39 +31,75 @@ import { useHubSpotAuth } from "@/hooks/useHubSpotAuth";
 import { HubSpotWorkspaceModal } from "@/components/modals/HubSpotWorkspaceModal";
 import { useOnOffAuth } from "@/hooks/useOnOffAuth";
 import { OnOffWorkspaceModal } from "@/components/modals/OnOffWorkspaceModal";
+import { useIntegrationRequests } from "@/hooks/useIntegrationRequests";
 import { toast } from "sonner";
+import {
+  CAPABILITY_LABELS,
+  CapabilityStatus,
+  IntegrationCatalogItem,
+  getCatalogSummary,
+  getLifecycleCoverage,
+  getLiveCapabilityCount,
+  listIntegrationCatalog,
+} from "@/config/integrationCatalog";
 
 interface Integration {
   id: string;
+  workflowIntegrationId?: string;
   name: string;
   description: string;
   category: string;
+  priority: IntegrationCatalogItem["priority"];
+  connection: IntegrationCatalogItem["connection"];
+  capabilities: IntegrationCatalogItem["capabilities"];
   status: "connected" | "available" | "error";
   lastSync?: string;
   actions?: number;
 }
 
-const defaultIntegrations: Integration[] = [
-  { id: "1", name: "Google Workspace", description: "Suite bureautique cloud", category: "Productivité", status: "available" },
-  { id: "2", name: "Slack", description: "Communication d'équipe", category: "Communication", status: "available" },
-  { id: "3", name: "HubSpot", description: "CRM et marketing", category: "CRM", status: "available" },
-  { id: "4", name: "Notion", description: "Documentation collaborative", category: "Productivité", status: "available" },
-  { id: "5", name: "Payfit", description: "Gestion de la paie", category: "RH", status: "available" },
-  { id: "6", name: "GitHub", description: "Hébergement de code", category: "Développement", status: "available" },
-  { id: "7", name: "Figma", description: "Design collaboratif", category: "Design", status: "available" },
-  { id: "8", name: "Salesforce", description: "CRM enterprise", category: "CRM", status: "available" },
-  { id: "9", name: "Microsoft 365", description: "Suite Microsoft", category: "Productivité", status: "available" },
-  { id: "10", name: "Deel", description: "Paie internationale", category: "RH", status: "available" },
-  { id: "11", name: "Asana", description: "Gestion de projet", category: "Productivité", status: "available" },
-  { id: "12", name: "Trello", description: "Tableaux Kanban", category: "Productivité", status: "available" },
-  { id: "13", name: "OnOff Business", description: "Téléphonie cloud professionnelle", category: "Téléphonie", status: "available" },
-];
+const defaultIntegrations: Integration[] = listIntegrationCatalog().map((integration) => ({
+  ...integration,
+  status: "available",
+}));
 
-type FilterStatus = "all" | "connected" | "available";
+type FilterStatus = "all" | "connected" | "available" | "requested";
+
+const capabilityStatusClass: Record<CapabilityStatus, string> = {
+  live: "border-success/20 bg-success/10 text-success",
+  partial: "border-warning/20 bg-warning/10 text-warning",
+  planned: "border-border bg-muted/40 text-muted-foreground",
+};
+
+const priorityLabel: Record<Integration["priority"], string> = {
+  live: "Disponible",
+  next: "Prochaine vague",
+  planned: "Planifie",
+};
+
+const requestStatusLabel: Record<string, string> = {
+  requested: "Demandée",
+  reviewing: "En revue",
+  planned: "Planifiée",
+  declined: "Refusée",
+  shipped: "Livrée",
+};
+
+function isConnectable(integration: Integration) {
+  return integration.priority === "live" || integration.priority === "next";
+}
+
+function formatRequestDate(value: string) {
+  return new Intl.DateTimeFormat("fr-FR", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  }).format(new Date(value));
+}
 
 export default function Integrations() {
   const [filter, setFilter] = useState<FilterStatus>("all");
   const [addIntegrationOpen, setAddIntegrationOpen] = useState(false);
+  const [pendingRequestIntegrationId, setPendingRequestIntegrationId] = useState<string | null>(null);
   const [googleConfigOpen, setGoogleConfigOpen] = useState(false);
   const [microsoftConfigOpen, setMicrosoftConfigOpen] = useState(false);
   const [slackConfigOpen, setSlackConfigOpen] = useState(false);
@@ -73,7 +114,24 @@ export default function Integrations() {
   const { hasToken: isNotionConnected } = useNotionAuth();
   const { hasToken: isHubSpotConnected } = useHubSpotAuth();
   const { hasToken: hasOnOffToken, checkOnOffConnection } = useOnOffAuth();
+  const {
+    error: integrationRequestsError,
+    fetchIntegrationRequests,
+    isLoading: isLoadingIntegrationRequests,
+    requestedIntegrationIds,
+    requests: integrationRequests,
+  } = useIntegrationRequests();
   const connectionCheckRunRef = useRef(0);
+  const catalogSummary = getCatalogSummary();
+  const requestedCount = integrationRequests.length;
+  const requestedTotal = useMemo(
+    () => integrationRequests.reduce((total, request) => total + request.request_count, 0),
+    [integrationRequests],
+  );
+  const requestByIntegrationId = useMemo(
+    () => new Map(integrationRequests.map((request) => [request.integration_id, request])),
+    [integrationRequests],
+  );
 
   // Check connection status on mount
   useEffect(() => {
@@ -82,13 +140,13 @@ export default function Integrations() {
 
     const isCurrentRun = () => !isCancelled && connectionCheckRunRef.current === currentRun;
 
-    const updateIntegration = (name: string, updates: Partial<Integration>) => {
+    const updateIntegration = (id: string, updates: Partial<Integration>) => {
       if (!isCurrentRun()) {
         return;
       }
 
       setIntegrations((prev) => prev.map((integration) =>
-        integration.name === name
+        integration.id === id
           ? { ...integration, ...updates }
           : integration,
       ));
@@ -105,11 +163,11 @@ export default function Integrations() {
         }
 
         const syncIntegrationConnection = (
-          name: string,
+          id: string,
           connected: boolean,
           actions: number,
         ) => {
-          updateIntegration(name, connected
+          updateIntegration(id, connected
             ? {
               status: "connected",
               lastSync: "Connecté",
@@ -122,11 +180,11 @@ export default function Integrations() {
             });
         };
 
-        syncIntegrationConnection("Google Workspace", isGoogleConnected, actionCounts.google);
-        syncIntegrationConnection("Microsoft 365", isMicrosoftConnected, actionCounts.microsoft);
-        syncIntegrationConnection("Slack", isSlackConnected, actionCounts.slack);
-        syncIntegrationConnection("Notion", isNotionConnected, actionCounts.notion);
-        syncIntegrationConnection("HubSpot", isHubSpotConnected, actionCounts.hubspot);
+        syncIntegrationConnection("google", isGoogleConnected, actionCounts.google);
+        syncIntegrationConnection("microsoft", isMicrosoftConnected, actionCounts.microsoft);
+        syncIntegrationConnection("slack", isSlackConnected, actionCounts.slack);
+        syncIntegrationConnection("notion", isNotionConnected, actionCounts.notion);
+        syncIntegrationConnection("hubspot", isHubSpotConnected, actionCounts.hubspot);
 
         if (hasOnOffToken) {
           const isOnOffConnected = await checkOnOffConnection();
@@ -135,13 +193,13 @@ export default function Integrations() {
             return;
           }
 
-          updateIntegration("OnOff Business", {
+          updateIntegration("onoff", {
             status: isOnOffConnected ? "connected" : "error",
             lastSync: isOnOffConnected ? "Clé API vérifiée" : undefined,
             actions: actionCounts.onoff,
           });
         } else {
-          updateIntegration("OnOff Business", {
+          updateIntegration("onoff", {
             status: "available",
             lastSync: undefined,
             actions: undefined,
@@ -188,11 +246,17 @@ export default function Integrations() {
     }
   };
 
-  const filteredIntegrations = integrations.filter((integration) =>
-    filter === "all" ? true :
-      filter === "connected" ? integration.status === "connected" || integration.status === "error" :
-        integration.status === "available"
-  );
+  const openIntegrationRequestModal = (integrationId?: string) => {
+    setPendingRequestIntegrationId(integrationId ?? null);
+    setAddIntegrationOpen(true);
+  };
+
+  const filteredIntegrations = integrations.filter((integration) => {
+    if (filter === "all") return true;
+    if (filter === "connected") return integration.status === "connected" || integration.status === "error";
+    if (filter === "requested") return requestedIntegrationIds.has(integration.id);
+    return integration.status === "available";
+  });
 
   const connectedCount = integrations.filter(i => i.status === "connected").length;
   const errorCount = integrations.filter(i => i.status === "error").length;
@@ -254,6 +318,19 @@ export default function Integrations() {
             <Plus className="h-4 w-4" />
             Disponibles
           </button>
+          <button
+            onClick={() => setFilter("requested")}
+            className={`flex items-center gap-2 rounded-full px-4 py-2 text-sm font-medium transition-colors ${filter === "requested"
+              ? "bg-warning text-warning-foreground"
+              : "bg-muted text-muted-foreground hover:bg-muted/80"
+              }`}
+          >
+            <CalendarClock className="h-4 w-4" />
+            Demandées
+            <span className="rounded-full bg-background/20 px-2 py-0.5 text-xs">
+              {requestedCount}
+            </span>
+          </button>
           {errorCount > 0 && (
             <Badge variant="outline" className="bg-destructive/10 text-destructive border-destructive/20 gap-1">
               <AlertCircle className="h-3 w-3" />
@@ -262,15 +339,99 @@ export default function Integrations() {
           )}
         </motion.div>
 
-        {/* Integrations grid */}
         <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ delay: 0.2 }}
-          className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.15 }}
+          className="mb-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-5"
         >
-          {filteredIntegrations.map((integration, index) => (
-            <motion.div
+          <div className="rounded-lg border border-border bg-card p-4">
+            <div className="flex items-center gap-2 text-sm text-muted-foreground">
+              <UserPlus className="h-4 w-4" />
+              Lifecycle coverage
+            </div>
+            <p className="mt-2 text-2xl font-semibold text-foreground">
+              {catalogSummary.lifecycle}/{catalogSummary.total}
+            </p>
+          </div>
+          <div className="rounded-lg border border-border bg-card p-4">
+            <div className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Users className="h-4 w-4" />
+              Seat tracking
+            </div>
+            <p className="mt-2 text-2xl font-semibold text-foreground">
+              {catalogSummary.seatTracking}/{catalogSummary.total}
+            </p>
+          </div>
+          <div className="rounded-lg border border-border bg-card p-4">
+            <div className="flex items-center gap-2 text-sm text-muted-foreground">
+              <CreditCard className="h-4 w-4" />
+              Spend tracking
+            </div>
+            <p className="mt-2 text-2xl font-semibold text-foreground">
+              {catalogSummary.spendTracking}/{catalogSummary.total}
+            </p>
+          </div>
+          <div className="rounded-lg border border-border bg-card p-4">
+            <div className="flex items-center gap-2 text-sm text-muted-foreground">
+              <CalendarClock className="h-4 w-4" />
+              Demandes roadmap
+            </div>
+            <p className="mt-2 text-2xl font-semibold text-foreground">
+              {requestedTotal}
+            </p>
+          </div>
+          <div className="rounded-lg border border-border bg-card p-4">
+            <div className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Check className="h-4 w-4" />
+              Live connectors
+            </div>
+            <p className="mt-2 text-2xl font-semibold text-foreground">
+              {catalogSummary.live}/{catalogSummary.total}
+            </p>
+          </div>
+        </motion.div>
+
+        {integrationRequestsError && (
+          <Alert className="mb-6 border-warning/20 bg-warning/5">
+            <AlertCircle className="h-4 w-4" />
+            <AlertTitle>Demandes d'integration non chargees</AlertTitle>
+            <AlertDescription>{integrationRequestsError}</AlertDescription>
+          </Alert>
+        )}
+
+        {/* Integrations grid */}
+        {filteredIntegrations.length === 0 ? (
+          <div className="rounded-lg border border-dashed border-border bg-muted/30 p-8 text-center">
+            <h3 className="font-display text-lg font-semibold text-foreground">
+              {filter === "requested"
+                ? isLoadingIntegrationRequests ? "Chargement des demandes" : "Aucune integration demandee"
+                : "Aucune integration trouvee"}
+            </h3>
+            <p className="mt-2 text-sm text-muted-foreground">
+              {filter === "requested"
+                ? "Les demandes sauvegardees apparaitront ici des que Supabase Auth et la base sont connectes."
+                : "Modifiez les filtres ou demandez une nouvelle integration."}
+            </p>
+            {filter === "requested" && (
+              <Button className="mt-4" variant="outline" onClick={() => openIntegrationRequestModal()}>
+                <Plus className="h-4 w-4" />
+                Demander une integration
+              </Button>
+            )}
+          </div>
+        ) : (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ delay: 0.2 }}
+            className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
+          >
+            {filteredIntegrations.map((integration, index) => {
+            const integrationRequest = requestByIntegrationId.get(integration.id);
+
+            return (
+              <motion.div
               key={integration.id}
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
@@ -299,11 +460,28 @@ export default function Integrations() {
                     Erreur
                   </Badge>
                 )}
+                {integration.status !== "connected" && integrationRequest && (
+                  <Badge variant="outline" className="border-warning/20 bg-warning/10 text-warning">
+                    {requestStatusLabel[integrationRequest.status] ?? "Demandée"}
+                  </Badge>
+                )}
               </div>
 
               <p className="text-sm text-muted-foreground mb-4">
                 {integration.description}
               </p>
+
+              <div className="mb-4 flex flex-wrap gap-2">
+                {integration.capabilities.slice(0, 6).map((capability) => (
+                  <Badge
+                    key={`${integration.id}-${capability.id}`}
+                    variant="outline"
+                    className={capabilityStatusClass[capability.status]}
+                  >
+                    {CAPABILITY_LABELS[capability.id]}
+                  </Badge>
+                ))}
+              </div>
 
               {integration.status === "connected" && (
                 <div className="flex items-center justify-between text-xs text-muted-foreground mb-4 pb-4 border-b border-border">
@@ -311,7 +489,26 @@ export default function Integrations() {
                     <RefreshCw className="h-3 w-3" />
                     {integration.lastSync}
                   </span>
-                  <span>{integration.actions} actions disponibles</span>
+                  <span>{integration.actions} actions live</span>
+                </div>
+              )}
+
+              {integration.status !== "connected" && (
+                <div className="mb-4 flex items-center justify-between border-b border-border pb-4 text-xs text-muted-foreground">
+                  <span>{priorityLabel[integration.priority]}</span>
+                  <span>{getLiveCapabilityCount(integration)} live / {getLifecycleCoverage(integration)} lifecycle</span>
+                </div>
+              )}
+
+              {integrationRequest && integration.status !== "connected" && (
+                <div className="mb-4 rounded-md border border-warning/20 bg-warning/5 px-3 py-2 text-xs text-muted-foreground">
+                  <div className="flex items-center justify-between gap-3">
+                    <span>{integrationRequest.request_count} demande{integrationRequest.request_count > 1 ? "s" : ""}</span>
+                    <span>{formatRequestDate(integrationRequest.last_requested_at)}</span>
+                  </div>
+                  {integrationRequest.notes && (
+                    <p className="mt-1 line-clamp-2">{integrationRequest.notes}</p>
+                  )}
                 </div>
               )}
 
@@ -323,17 +520,17 @@ export default function Integrations() {
                       size="sm"
                       className="flex-1"
                       onClick={() => {
-                        if (integration.name === "Google Workspace") {
+                        if (integration.id === "google") {
                           setGoogleConfigOpen(true);
-                        } else if (integration.name === "Microsoft 365") {
+                        } else if (integration.id === "microsoft") {
                           setMicrosoftConfigOpen(true);
-                        } else if (integration.name === "Slack") {
+                        } else if (integration.id === "slack") {
                           setSlackConfigOpen(true);
-                        } else if (integration.name === "Notion") {
+                        } else if (integration.id === "notion") {
                           setNotionConfigOpen(true);
-                        } else if (integration.name === "HubSpot") {
+                        } else if (integration.id === "hubspot") {
                           setHubspotConfigOpen(true);
-                        } else if (integration.name === "OnOff Business") {
+                        } else if (integration.id === "onoff") {
                           setOnoffConfigOpen(true);
                         }
                       }}
@@ -347,7 +544,7 @@ export default function Integrations() {
                   </>
                 )}
                 {integration.status === "available" && (
-                  integration.name === "Google Workspace" ? (
+                  integration.id === "google" ? (
                     <Button
                       variant="default"
                       size="sm"
@@ -362,7 +559,7 @@ export default function Integrations() {
                       )}
                       {isConnectingGoogle ? "Connexion..." : "Connecter"}
                     </Button>
-                  ) : integration.name === "Microsoft 365" ? (
+                  ) : integration.id === "microsoft" ? (
                     <Button
                       variant="default"
                       size="sm"
@@ -377,7 +574,7 @@ export default function Integrations() {
                       )}
                       {isConnectingMicrosoft ? "Connexion..." : "Connecter"}
                     </Button>
-                  ) : integration.name === "Slack" ? (
+                  ) : integration.id === "slack" && isConnectable(integration) ? (
                     <Button
                       variant="default"
                       size="sm"
@@ -387,7 +584,7 @@ export default function Integrations() {
                       <Plus className="h-4 w-4" />
                       Connecter
                     </Button>
-                  ) : integration.name === "Notion" ? (
+                  ) : integration.id === "notion" ? (
                     <Button
                       variant="default"
                       size="sm"
@@ -397,7 +594,7 @@ export default function Integrations() {
                       <Plus className="h-4 w-4" />
                       Connecter
                     </Button>
-                  ) : integration.name === "HubSpot" ? (
+                  ) : integration.id === "hubspot" ? (
                     <Button
                       variant="default"
                       size="sm"
@@ -407,7 +604,7 @@ export default function Integrations() {
                       <Plus className="h-4 w-4" />
                       Connecter
                     </Button>
-                  ) : integration.name === "OnOff Business" ? (
+                  ) : integration.id === "onoff" ? (
                     <Button
                       variant="default"
                       size="sm"
@@ -417,9 +614,24 @@ export default function Integrations() {
                       <Plus className="h-4 w-4" />
                       Connecter
                     </Button>
+                  ) : isConnectable(integration) ? (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="flex-1"
+                      onClick={() => openIntegrationRequestModal(integration.id)}
+                    >
+                      <Plus className="h-4 w-4" />
+                      Demander
+                    </Button>
                   ) : (
-                    <Button variant="outline" disabled size="sm" className="flex-1 opacity-50">
-                      Bientôt
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="flex-1"
+                      onClick={() => openIntegrationRequestModal(integration.id)}
+                    >
+                      {requestedIntegrationIds.has(integration.id) ? "Redemander" : "Demander"}
                     </Button>
                   )
                 )}
@@ -429,7 +641,7 @@ export default function Integrations() {
                     size="sm"
                     className="flex-1"
                     onClick={() => {
-                      if (integration.name === "OnOff Business") {
+                      if (integration.id === "onoff") {
                         setOnoffConfigOpen(true);
                       }
                     }}
@@ -439,9 +651,11 @@ export default function Integrations() {
                   </Button>
                 )}
               </div>
-            </motion.div>
-          ))}
-        </motion.div>
+              </motion.div>
+            );
+            })}
+          </motion.div>
+        )}
 
         {/* Request integration */}
         <motion.div
@@ -456,20 +670,32 @@ export default function Integrations() {
           <p className="text-sm text-muted-foreground mb-4">
             Demandez une intégration personnalisée et nous la développerons pour vous.
           </p>
-          <Button variant="outline" onClick={() => setAddIntegrationOpen(true)}>
+          <Button variant="outline" onClick={() => openIntegrationRequestModal()}>
             <Plus className="h-4 w-4" />
             Demander une intégration
           </Button>
         </motion.div>
       </div>
 
-      <AddIntegrationModal open={addIntegrationOpen} onOpenChange={setAddIntegrationOpen} />
+      <AddIntegrationModal
+        open={addIntegrationOpen}
+        onOpenChange={(open) => {
+          setAddIntegrationOpen(open);
+          if (!open) {
+            setPendingRequestIntegrationId(null);
+          }
+        }}
+        selectedIntegrationId={pendingRequestIntegrationId}
+        onRequested={() => {
+          void fetchIntegrationRequests();
+        }}
+      />
       <GoogleWorkspaceModal
         open={googleConfigOpen}
         onOpenChange={setGoogleConfigOpen}
         onDisconnect={() => {
           setIntegrations(prev => prev.map(int =>
-            int.name === "Google Workspace"
+            int.id === "google"
               ? { ...int, status: "available" as const, lastSync: undefined, actions: undefined }
               : int
           ));
@@ -481,7 +707,7 @@ export default function Integrations() {
         onOpenChange={setMicrosoftConfigOpen}
         onDisconnect={() => {
           setIntegrations(prev => prev.map(int =>
-            int.name === "Microsoft 365"
+            int.id === "microsoft"
               ? { ...int, status: "available" as const, lastSync: undefined, actions: undefined }
               : int
           ));
@@ -493,7 +719,7 @@ export default function Integrations() {
         onOpenChange={setSlackConfigOpen}
         onDisconnect={() => {
           setIntegrations(prev => prev.map(int =>
-            int.name === "Slack"
+            int.id === "slack"
               ? { ...int, status: "available" as const, lastSync: undefined, actions: undefined }
               : int
           ));
@@ -505,7 +731,7 @@ export default function Integrations() {
         onOpenChange={setNotionConfigOpen}
         onDisconnect={() => {
           setIntegrations(prev => prev.map(int =>
-            int.name === "Notion"
+            int.id === "notion"
               ? { ...int, status: "available" as const, lastSync: undefined, actions: undefined }
               : int
           ));
@@ -517,7 +743,7 @@ export default function Integrations() {
         onOpenChange={setHubspotConfigOpen}
         onDisconnect={() => {
           setIntegrations(prev => prev.map(int =>
-            int.name === "HubSpot"
+            int.id === "hubspot"
               ? { ...int, status: "available" as const, lastSync: undefined, actions: undefined }
               : int
           ));
@@ -529,7 +755,7 @@ export default function Integrations() {
         onOpenChange={setOnoffConfigOpen}
         onDisconnect={() => {
           setIntegrations(prev => prev.map(int =>
-            int.name === "OnOff Business"
+            int.id === "onoff"
               ? { ...int, status: "available" as const, lastSync: undefined, actions: undefined }
               : int
           ));

@@ -11,34 +11,18 @@ import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { useSlackAuth, SlackUser } from "@/hooks/useSlackAuth";
-import { useUserProfile } from "@/hooks/useUserProfile";
+import { useSlackAuth } from "@/hooks/useSlackAuth";
 import {
     Users,
     Search,
     Loader2,
     RefreshCw,
     Mail,
-    Shield,
     AlertCircle,
     Unlink,
-    UserPlus,
-    Trash2,
-    Check,
-    X,
-    Hash,
-    HelpCircle,
-    ExternalLink
 } from "lucide-react";
 import { ConfirmModal } from "./ConfirmModal";
 import { toast } from "sonner";
-import {
-    Tooltip,
-    TooltipContent,
-    TooltipProvider,
-    TooltipTrigger,
-} from "@/components/ui/tooltip";
 
 interface SlackWorkspaceModalProps {
     open: boolean;
@@ -49,32 +33,21 @@ interface SlackWorkspaceModalProps {
 export function SlackWorkspaceModal({ open, onOpenChange, onDisconnect }: SlackWorkspaceModalProps) {
     const [search, setSearch] = useState("");
     const [confirmDisconnectOpen, setConfirmDisconnectOpen] = useState(false);
-    const [showInviteForm, setShowInviteForm] = useState(false);
-    const [inviteEmail, setInviteEmail] = useState("");
     const [tokenInput, setTokenInput] = useState("");
-    const [clientIdInput, setClientIdInput] = useState(import.meta.env.VITE_SLACK_CLIENT_ID || "10301293598432.10285916908609");
-    const [userToDelete, setUserToDelete] = useState<SlackUser | null>(null);
 
     const {
         fetchSlackUsers,
         disconnectSlack,
-        inviteSlackUser,
-        deleteSlackUser,
         setManualToken,
         slackUsers,
         workspaceInfo,
         isLoadingUsers,
         isDisconnecting,
-        isInvitingUser,
-        isDeletingUser,
         isConnecting,
         hasToken,
         error,
         connectSlack
     } = useSlackAuth();
-
-    const { isAdmin, isManager } = useUserProfile();
-    const canManageUsers = isAdmin || isManager;
 
     useEffect(() => {
         if (open && hasToken) {
@@ -95,12 +68,7 @@ export function SlackWorkspaceModal({ open, onOpenChange, onDisconnect }: SlackW
     };
 
     const handleOAuthConnect = async () => {
-        const id = clientIdInput.trim();
-        if (!id) {
-            toast.error("Veuillez entrer un Client ID");
-            return;
-        }
-        await connectSlack(id);
+        await connectSlack();
     };
 
     const handleDisconnect = async () => {
@@ -112,37 +80,6 @@ export function SlackWorkspaceModal({ open, onOpenChange, onDisconnect }: SlackW
         }
     };
 
-    const handleInviteUser = async () => {
-        if (!inviteEmail.trim()) {
-            toast.error("Veuillez entrer une adresse email");
-            return;
-        }
-
-        const result = await inviteSlackUser(inviteEmail.trim());
-
-        if (result.success) {
-            toast.success(result.message || `Invitation envoyée à ${inviteEmail}`);
-            setInviteEmail("");
-            setShowInviteForm(false);
-        } else {
-            toast.error(result.error || "Erreur lors de l'invitation");
-        }
-    };
-
-    const handleDeleteUser = async () => {
-        if (!userToDelete) return;
-
-        const result = await deleteSlackUser(userToDelete.id);
-
-        if (result.success) {
-            toast.success(`Utilisateur ${userToDelete.name} désactivé`);
-        } else {
-            toast.error(result.error || "Erreur lors de la désactivation");
-        }
-
-        setUserToDelete(null);
-    };
-
     const filteredUsers = slackUsers.filter(user =>
         user.name.toLowerCase().includes(search.toLowerCase()) ||
         (user.email && user.email.toLowerCase().includes(search.toLowerCase()))
@@ -150,10 +87,6 @@ export function SlackWorkspaceModal({ open, onOpenChange, onDisconnect }: SlackW
 
     return (
         <Dialog open={open} onOpenChange={(isOpen) => {
-            if (!isOpen) {
-                setShowInviteForm(false);
-                setInviteEmail("");
-            }
             onOpenChange(isOpen);
         }}>
             <DialogContent className="sm:max-w-[600px] max-h-[85vh] flex flex-col">
@@ -183,14 +116,6 @@ export function SlackWorkspaceModal({ open, onOpenChange, onDisconnect }: SlackW
                                     Importez vos membres et gérez-les directement depuis l'application.
                                 </p>
                             </div>
-
-                            {/* Hidden Client ID input - keeps state logic working but cleans UI */}
-                            {/* Only show if troubleshooting is needed? No, just keep it hidden since we have env var */}
-                            <Input
-                                type="hidden"
-                                value={clientIdInput}
-                                onChange={(e) => setClientIdInput(e.target.value)}
-                            />
 
                             <Button onClick={handleOAuthConnect} disabled={isConnecting} className="w-full bg-[#4A154B] hover:bg-[#360F37] text-white h-12 text-base font-medium shadow-sm transition-all hover:scale-[1.02]">
                                 {isConnecting ? <Loader2 className="h-5 w-5 animate-spin mr-2" /> : <img src="https://upload.wikimedia.org/wikipedia/commons/thumb/d/d5/Slack_icon_2019.svg/2048px-Slack_icon_2019.svg.png" className="w-5 h-5 mr-2 brightness-0 invert" />}
@@ -231,35 +156,10 @@ export function SlackWorkspaceModal({ open, onOpenChange, onDisconnect }: SlackW
                 ) : (
                     <div className="flex-1 overflow-y-auto space-y-4 mt-4 pr-2">
 
-                        {/* Invite form for admins/managers */}
-                        {canManageUsers && (
-                            <>
-                                {showInviteForm ? (
-                                    <div className="rounded-lg border border-border p-4 space-y-4">
-                                        <div className="flex items-center justify-between">
-                                            <h4 className="text-sm font-medium">Inviter par email</h4>
-                                            <Button variant="ghost" size="sm" onClick={() => setShowInviteForm(false)}><X className="h-4 w-4" /></Button>
-                                        </div>
-                                        <div className="space-y-2">
-                                            <Label htmlFor="inviteEmail">Adresse email</Label>
-                                            <Input id="inviteEmail" type="email" placeholder="collegue@entreprise.com" value={inviteEmail} onChange={(e) => setInviteEmail(e.target.value)} />
-                                        </div>
-                                        <div className="bg-yellow-500/10 text-yellow-600 p-2 rounded text-xs flex gap-2 items-start">
-                                            <AlertCircle className="h-3 w-3 mt-0.5 shrink-0" />
-                                            <span>L'invitation par API peut nécessiter un plan Enterprise. Si cela échoue, utilisez l'interface Slack.</span>
-                                        </div>
-                                        <Button onClick={handleInviteUser} disabled={isInvitingUser || !inviteEmail.trim()} className="w-full">
-                                            {isInvitingUser ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Mail className="h-4 w-4 mr-2" />}
-                                            Envoyer l'invitation
-                                        </Button>
-                                    </div>
-                                ) : (
-                                    <Button variant="outline" onClick={() => setShowInviteForm(true)} className="w-full">
-                                        <UserPlus className="h-4 w-4 mr-2" /> Inviter un membre
-                                    </Button>
-                                )}
-                            </>
-                        )}
+                        <div className="bg-yellow-500/10 text-yellow-700 p-3 rounded-md text-xs flex gap-2 items-start">
+                            <AlertCircle className="h-3.5 w-3.5 mt-0.5 shrink-0" />
+                            <span>Stack-T synchronise les membres Slack. Les invitations et retraits restent manuels tant que l'API Admin Enterprise Grid n'est pas connectee.</span>
+                        </div>
 
                         {/* Search */}
                         <div className="relative">
@@ -315,18 +215,6 @@ export function SlackWorkspaceModal({ open, onOpenChange, onDisconnect }: SlackW
                                                 </p>
                                             )}
                                         </div>
-                                        {canManageUsers && (
-                                            <TooltipProvider>
-                                                <Tooltip>
-                                                    <TooltipTrigger asChild>
-                                                        <Button variant="ghost" size="icon" className="opacity-0 group-hover:opacity-100 transition-opacity text-destructive hover:text-destructive hover:bg-destructive/10" onClick={() => setUserToDelete(user)}>
-                                                            <Trash2 className="h-4 w-4" />
-                                                        </Button>
-                                                    </TooltipTrigger>
-                                                    <TooltipContent>Désactiver (Admin/Owner seulement)</TooltipContent>
-                                                </Tooltip>
-                                            </TooltipProvider>
-                                        )}
                                     </div>
                                 ))
                             )}
@@ -353,9 +241,6 @@ export function SlackWorkspaceModal({ open, onOpenChange, onDisconnect }: SlackW
 
             <ConfirmModal open={confirmDisconnectOpen} onOpenChange={setConfirmDisconnectOpen} title="Déconnecter Slack"
                 description="Êtes-vous sûr de vouloir déconnecter Slack ? Le token sera supprimé de ce navigateur." confirmText="Déconnecter" variant="destructive" onConfirm={handleDisconnect} />
-
-            <ConfirmModal open={!!userToDelete} onOpenChange={(open) => !open && setUserToDelete(null)} title="Désactiver le membre"
-                description={`Êtes-vous sûr de vouloir désactiver ${userToDelete?.name} ? Cette action peut nécessiter des droits d'administration élevés.`} confirmText="Désactiver" variant="destructive" onConfirm={handleDeleteUser} isLoading={isDeletingUser} />
         </Dialog>
     );
 }

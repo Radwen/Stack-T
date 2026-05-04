@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "./useAuth";
+import { DEV_ADMIN_EMAIL, DEV_ADMIN_ID, isDevAuthBypassEnabled } from "@/lib/devAuth";
 
 export interface UserProfile {
   id: string;
@@ -12,10 +13,6 @@ export interface UserProfile {
   onboarding_completed: boolean;
   company_name?: string;
   company_size?: string;
-  slack_token?: string | null;
-  notion_token?: string | null;
-  hubspot_token?: string | null;
-  microsoft_token?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -24,14 +21,43 @@ export interface UserRole {
   role: 'admin' | 'manager' | 'user';
 }
 
+function createDevAdminProfile(): UserProfile {
+  const now = new Date().toISOString();
+
+  return {
+    id: DEV_ADMIN_ID,
+    user_id: DEV_ADMIN_ID,
+    email: DEV_ADMIN_EMAIL,
+    full_name: "Local Admin",
+    avatar_url: null,
+    role: "admin",
+    onboarding_completed: true,
+    company_name: "Stack-T Local",
+    company_size: "1-10",
+    created_at: now,
+    updated_at: now,
+  };
+}
+
 export function useUserProfile() {
   const { user } = useAuth();
-  const [profile, setProfile] = useState<UserProfile | null>(null);
-  const [roles, setRoles] = useState<UserRole[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [profile, setProfile] = useState<UserProfile | null>(
+    isDevAuthBypassEnabled ? createDevAdminProfile() : null,
+  );
+  const [roles, setRoles] = useState<UserRole[]>(
+    isDevAuthBypassEnabled ? [{ role: "admin" }] : [],
+  );
+  const [loading, setLoading] = useState(!isDevAuthBypassEnabled);
   const [error, setError] = useState<string | null>(null);
 
   const fetchProfile = async () => {
+    if (isDevAuthBypassEnabled) {
+      setProfile(createDevAdminProfile());
+      setRoles([{ role: "admin" }]);
+      setLoading(false);
+      return;
+    }
+
     if (!user) {
       setProfile(null);
       setRoles([]);
@@ -46,7 +72,7 @@ export function useUserProfile() {
       // Fetch profile
       const { data: profileData, error: profileError } = await supabase
         .from("profiles")
-        .select("*")
+        .select("id, user_id, email, full_name, avatar_url, role, onboarding_completed, company_name, company_size, created_at, updated_at")
         .eq("user_id", user.id)
         .single();
 
@@ -80,6 +106,15 @@ export function useUserProfile() {
 
   const completeOnboarding = async (companyName?: string, companySize?: string) => {
     if (!user) return { error: "No user authenticated" };
+
+    if (isDevAuthBypassEnabled) {
+      setProfile({
+        ...createDevAdminProfile(),
+        company_name: companyName || "Stack-T Local",
+        company_size: companySize || "1-10",
+      });
+      return { error: null };
+    }
 
     try {
       const updates: any = { onboarding_completed: true };

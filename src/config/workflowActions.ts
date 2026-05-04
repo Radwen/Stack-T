@@ -11,6 +11,7 @@
  */
 
 import { WorkflowAction, JSONSchemaType } from '@/types/workflow';
+import { getIntegrationCatalogItem } from '@/config/integrationCatalog';
 
 // Integration IDs that map to our supported integrations
 export type IntegrationId = 'google' | 'microsoft' | 'slack' | 'notion' | 'hubspot' | 'onoff';
@@ -54,6 +55,11 @@ export const INTEGRATIONS: Record<IntegrationId, {
 };
 
 export function getIntegrationLabel(integrationId: string): string {
+    const catalogIntegration = getIntegrationCatalogItem(integrationId);
+    if (catalogIntegration) {
+        return catalogIntegration.name;
+    }
+
     const integration = INTEGRATIONS[integrationId as IntegrationId];
     return integration?.name ?? integrationId;
 }
@@ -72,6 +78,17 @@ const IMPLEMENTED_EDGE_FUNCTIONS = new Set([
     'manage-onoff-member',
 ]);
 
+const IMPLEMENTED_WORKFLOW_ACTIONS = new Set([
+    canonicalActionId('google', 'create_user'),
+    canonicalActionId('google', 'delete_user'),
+    canonicalActionId('google', 'suspend_user'),
+    canonicalActionId('microsoft', 'create_user'),
+    canonicalActionId('microsoft', 'delete_user'),
+    canonicalActionId('microsoft', 'block_signin'),
+    canonicalActionId('onoff', 'delete_member'),
+    canonicalActionId('onoff', 'list_numbers'),
+]);
+
 function emptySchema(): JSONSchemaType {
     return { type: 'object', properties: {} };
 }
@@ -82,6 +99,10 @@ function isWorkflowActionImplemented(action: Pick<WorkflowAction, 'action_key' |
     }
 
     if (!IMPLEMENTED_EDGE_FUNCTIONS.has(action.edge_function)) {
+        return false;
+    }
+
+    if (!IMPLEMENTED_WORKFLOW_ACTIONS.has(canonicalActionId(action.integration_id, action.action_key))) {
         return false;
     }
 
@@ -262,6 +283,7 @@ export const ACTION_REGISTRY: Array<Omit<WorkflowAction, 'id'>> = [
             },
         },
         edge_function: 'manage-google-user',
+        execution_action: 'suspend',
         is_active: true,
     },
     {
@@ -451,6 +473,7 @@ export const ACTION_REGISTRY: Array<Omit<WorkflowAction, 'id'>> = [
             },
         },
         edge_function: 'manage-microsoft-user',
+        execution_action: 'suspend',
         is_active: true,
     },
     {
@@ -830,6 +853,7 @@ export const ACTION_REGISTRY: Array<Omit<WorkflowAction, 'id'>> = [
             },
         },
         edge_function: 'manage-onoff-member',
+        execution_action: 'delete_member',
         is_active: true,
     },
     {
@@ -848,6 +872,7 @@ export const ACTION_REGISTRY: Array<Omit<WorkflowAction, 'id'>> = [
             },
         },
         edge_function: 'manage-onoff-member',
+        execution_action: 'list_numbers',
         is_active: true,
     },
 ];

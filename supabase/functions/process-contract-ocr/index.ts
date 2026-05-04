@@ -505,7 +505,7 @@ function parseDateToken(rawValue: string) {
     return toIsoDate(Number.parseInt(match[1], 10), Number.parseInt(match[2], 10), Number.parseInt(match[3], 10));
   }
 
-  match = normalizedValue.match(/\b(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})\b/);
+  match = normalizedValue.match(/\b(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})\b/);
   if (match) {
     const day = Number.parseInt(match[1], 10);
     const month = Number.parseInt(match[2], 10);
@@ -539,7 +539,7 @@ function parseDateToken(rawValue: string) {
 function extractLineDate(line: string) {
   const datePatterns = [
     /\b\d{4}-\d{2}-\d{2}\b/g,
-    /\b\d{1,2}[\/.\-]\d{1,2}[\/.\-]\d{2,4}\b/g,
+    /\b\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b/g,
     /\b\d{1,2}\s+[a-zA-Zéûôîàèùç.]+\s+\d{4}\b/g,
     /\b[a-zA-Zéûôîàèùç.]+\s+\d{1,2}\s+\d{4}\b/g,
   ];
@@ -561,7 +561,7 @@ function extractLineDate(line: string) {
 
 function extractAllLineDates(line: string) {
   const matches = line.match(
-    /\b(?:\d{4}-\d{2}-\d{2}|\d{1,2}[\/.\-]\d{1,2}[\/.\-]\d{2,4}|\d{1,2}\s+[a-zA-Zéûôîàèùç.]+\s+\d{4}|[a-zA-Zéûôîàèùç.]+\s+\d{1,2}\s+\d{4})\b/g,
+    /\b(?:\d{4}-\d{2}-\d{2}|\d{1,2}[./-]\d{1,2}[./-]\d{2,4}|\d{1,2}\s+[a-zA-Zéûôîàèùç.]+\s+\d{4}|[a-zA-Zéûôîàèùç.]+\s+\d{1,2}\s+\d{4})\b/g,
   );
 
   if (!matches?.length) {

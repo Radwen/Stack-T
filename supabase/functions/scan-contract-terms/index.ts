@@ -541,10 +541,11 @@ function pickBestSource(
   preferredDomain?: string | null,
 ) {
   const hints = buildDomainHints(contract);
+  const rankedSources = [...sources].sort(
+    (left, right) => scoreSource(right, hints, preferredDomain) - scoreSource(left, hints, preferredDomain),
+  );
 
-  return [...sources]
-    .sort((left, right) => scoreSource(right, hints, preferredDomain) - scoreSource(left, hints, preferredDomain))
-    [0] ?? null;
+  return rankedSources[0] ?? null;
 }
 
 function pickBestLegalSource(

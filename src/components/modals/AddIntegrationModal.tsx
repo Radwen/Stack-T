@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Dialog,
   DialogContent,
@@ -10,50 +10,72 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { ToolLogo } from "@/components/tools/ToolLogo";
 import { toast } from "sonner";
 import { Search, Check } from "lucide-react";
+import { CAPABILITY_LABELS, listIntegrationCatalog } from "@/config/integrationCatalog";
+import { useIntegrationRequests } from "@/hooks/useIntegrationRequests";
 
 interface AddIntegrationModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  selectedIntegrationId?: string | null;
+  onRequested?: () => void;
 }
 
-const availableIntegrations = [
-  { id: "google", name: "Google Workspace", category: "Identity" },
-  { id: "microsoft", name: "Microsoft 365", category: "Identity" },
-  { id: "okta", name: "Okta", category: "Identity" },
-  { id: "slack", name: "Slack", category: "Communication" },
-  { id: "onoff", name: "OnOff Business", category: "Téléphonie" },
-  { id: "jira", name: "Jira", category: "Projet" },
-  { id: "github", name: "GitHub", category: "Développement" },
-  { id: "salesforce", name: "Salesforce", category: "CRM" },
-  { id: "hubspot", name: "HubSpot", category: "CRM" },
-];
+const requestableIntegrations = listIntegrationCatalog().filter((integration) => integration.priority !== "live");
 
-export function AddIntegrationModal({ open, onOpenChange }: AddIntegrationModalProps) {
+export function AddIntegrationModal({
+  open,
+  onOpenChange,
+  selectedIntegrationId,
+  onRequested,
+}: AddIntegrationModalProps) {
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
+  const [notes, setNotes] = useState("");
+  const { isSubmitting, requestIntegration } = useIntegrationRequests();
 
-  const filteredIntegrations = availableIntegrations.filter(
-    (int) => int.name.toLowerCase().includes(search.toLowerCase())
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+
+    const selectedRequestableIntegration = requestableIntegrations.some((integration) => integration.id === selectedIntegrationId);
+    setSelected(selectedRequestableIntegration ? selectedIntegrationId ?? null : null);
+    setSearch("");
+  }, [open, selectedIntegrationId]);
+
+  const filteredIntegrations = requestableIntegrations.filter(
+    (int) =>
+      int.name.toLowerCase().includes(search.toLowerCase()) ||
+      int.category.toLowerCase().includes(search.toLowerCase())
   );
 
   const handleConnect = async () => {
     if (!selected) return;
-    
-    setIsLoading(true);
-    await new Promise(resolve => setTimeout(resolve, 1500));
-    
-    const integration = availableIntegrations.find(i => i.id === selected);
-    toast.success("Intégration connectée", {
-      description: `${integration?.name} a été connecté avec succès.`
+
+    const integration = requestableIntegrations.find(i => i.id === selected);
+    if (!integration) return;
+
+    const result = await requestIntegration({ integration, notes });
+
+    if (!result.success) {
+      toast.error("Demande non enregistrée", {
+        description: result.error,
+      });
+      return;
+    }
+
+    toast.success("Demande enregistrée", {
+      description: `${integration.name} est ajouté à la feuille de route d'intégration.`
     });
     
-    setIsLoading(false);
     setSelected(null);
+    setNotes("");
     setSearch("");
+    onRequested?.();
     onOpenChange(false);
   };
 
@@ -63,7 +85,7 @@ export function AddIntegrationModal({ open, onOpenChange }: AddIntegrationModalP
         <DialogHeader>
           <DialogTitle className="font-display text-xl">Ajouter une intégration</DialogTitle>
           <DialogDescription>
-            Connectez vos services pour synchroniser automatiquement vos données.
+            Priorisez les prochains connecteurs RevOps et finance.
           </DialogDescription>
         </DialogHeader>
         
@@ -78,7 +100,7 @@ export function AddIntegrationModal({ open, onOpenChange }: AddIntegrationModalP
             />
           </div>
           
-          <div className="grid grid-cols-2 gap-2 max-h-[300px] overflow-y-auto">
+          <div className="grid grid-cols-1 gap-2 max-h-[340px] overflow-y-auto sm:grid-cols-2">
             {filteredIntegrations.map((int) => (
               <button
                 key={int.id}
@@ -94,6 +116,13 @@ export function AddIntegrationModal({ open, onOpenChange }: AddIntegrationModalP
                 <div className="flex-1 min-w-0">
                   <p className="font-medium text-sm truncate">{int.name}</p>
                   <p className="text-xs text-muted-foreground">{int.category}</p>
+                  <p className="mt-1 truncate text-[11px] text-muted-foreground">
+                    {int.capabilities
+                      .filter((capability) => capability.status !== "planned")
+                      .slice(0, 3)
+                      .map((capability) => CAPABILITY_LABELS[capability.id])
+                      .join(" · ") || "Roadmap"}
+                  </p>
                 </div>
                 {selected === int.id && (
                   <Check className="h-4 w-4 text-primary shrink-0" />
@@ -107,14 +136,25 @@ export function AddIntegrationModal({ open, onOpenChange }: AddIntegrationModalP
               Aucune intégration trouvée
             </p>
           )}
+
+          <div className="space-y-2">
+            <Label htmlFor="integration-request-notes">Contexte</Label>
+            <Textarea
+              id="integration-request-notes"
+              value={notes}
+              onChange={(event) => setNotes(event.target.value)}
+              placeholder="Ex: nous utilisons Zendesk pour 18 agents support, priorite offboarding."
+              rows={3}
+            />
+          </div>
         </div>
         
         <DialogFooter className="mt-6">
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
             Annuler
           </Button>
-          <Button onClick={handleConnect} disabled={!selected || isLoading}>
-            {isLoading ? "Connexion..." : "Connecter"}
+          <Button onClick={handleConnect} disabled={!selected || isSubmitting}>
+            {isSubmitting ? "Enregistrement..." : "Demander"}
           </Button>
         </DialogFooter>
       </DialogContent>

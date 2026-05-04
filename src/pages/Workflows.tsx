@@ -47,14 +47,13 @@ const typeConfig = {
 
 export default function Workflows() {
   const navigate = useNavigate();
-  const { workflows, isLoading, deleteWorkflow, toggleWorkflow } = useWorkflows();
+  const { workflows, isLoading, deleteWorkflow, toggleWorkflow, totalRuns } = useWorkflows();
   const [executeModalOpen, setExecuteModalOpen] = useState(false);
   const [selectedWorkflowId, setSelectedWorkflowId] = useState<string | null>(null);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [workflowToDelete, setWorkflowToDelete] = useState<string | null>(null);
 
   const activeCount = workflows.filter(w => w.is_active).length;
-  const totalRuns = 0; // TODO: Count from logs
 
   const handleExecute = (workflowId: string) => {
     setSelectedWorkflowId(workflowId);
